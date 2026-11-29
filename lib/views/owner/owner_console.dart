@@ -3,16 +3,16 @@ import '../../services/store_repository.dart';
 import '../../services/demo_seeder.dart';
 import 'accounts_view.dart';
 import 'dashboard_view.dart';
-import '../../expensees/expenses_view.dart';
-import '../inventory_view.dart';
+import '../expenses/expenses_view.dart';
+import '../inventory/product_inventory_view.dart';
 import 'reports_view.dart';
 import 'product_performance_view.dart';
-import '../sales_view.dart';
+import '../cashier/cashier_view.dart';
 import '../inventory/stock_history_view.dart';
 import '../cashier/receipts_view.dart';
 import 'gcash_settings_view.dart';
 import '../../widgets/confirm_dialog.dart';
-import '../../config/theme.dart';
+import '../../app/theme.dart';
 
 /// Only mounted after the live profile confirms an active owner role.
 class OwnerConsole extends StatefulWidget {
@@ -26,6 +26,28 @@ class _OwnerConsoleState extends State<OwnerConsole> {
   int selected = 0;
   bool seeding = false;
   bool publishing = false;
+  final Set<int> _visited = {0};
+  final Map<int, Widget> _pages = {};
+
+  @override
+  void didUpdateWidget(covariant OwnerConsole oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.repo != widget.repo) {
+      selected = 0;
+      _visited
+        ..clear()
+        ..add(0);
+      _pages.clear();
+    }
+  }
+
+  void _select(int index) {
+    if (selected == index) return;
+    setState(() {
+      selected = index;
+      _visited.add(index);
+    });
+  }
 
   Future<void> publish() async {
     setState(() => publishing = true);
@@ -91,7 +113,7 @@ class _OwnerConsoleState extends State<OwnerConsole> {
     'Stock history',
     'Receipts',
     'GCash QR',
-    'Product performance'
+    'Market trends'
   ];
   static const icons = [
     Icons.dashboard_outlined,
@@ -105,101 +127,175 @@ class _OwnerConsoleState extends State<OwnerConsole> {
     Icons.qr_code_2,
     Icons.stacked_bar_chart_outlined
   ];
-  late final pages = <Widget>[
-    DashboardView(
-        repo: widget.repo, onOpen: (index) => setState(() => selected = index)),
-    InventoryView(repo: widget.repo, isOwner: true),
-    SalesView(repo: widget.repo),
-    AccountsView(repo: widget.repo),
-    ReportsView(
-        repo: widget.repo,
-        onProductPerformance: () => setState(() => selected = 9)),
-    ExpensesView(repo: widget.repo, isOwner: true),
-    StockHistoryView(repo: widget.repo),
-    ReceiptsView(repo: widget.repo),
-    GcashSettingsView(repo: widget.repo),
-    ProductPerformanceView(repo: widget.repo),
-  ];
+  Widget _page(int index) => switch (index) {
+        0 => DashboardView(repo: widget.repo, onOpen: _select),
+        1 => InventoryView(repo: widget.repo, isOwner: true),
+        2 => SalesView(repo: widget.repo),
+        3 => AccountsView(repo: widget.repo),
+        4 => ReportsView(
+            repo: widget.repo, onProductPerformance: () => _select(9)),
+        5 => ExpensesView(repo: widget.repo, isOwner: true),
+        6 => StockHistoryView(repo: widget.repo),
+        7 => ReceiptsView(repo: widget.repo),
+        8 => GcashSettingsView(repo: widget.repo),
+        _ => ProductPerformanceView(repo: widget.repo),
+      };
+
+  Widget _navigationTile(int index, {bool closeDrawer = false}) => ListTile(
+        leading: Icon(icons[index]),
+        title: Text(labels[index]),
+        selected: selected == index,
+        selectedColor: AgriTheme.darkGreen,
+        selectedTileColor: AgriTheme.paleGreen,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        onTap: () {
+          if (closeDrawer) Navigator.pop(context);
+          _select(index);
+        },
+      );
+
+  Widget _navigationList({bool closeDrawer = false}) => ListView(
+        padding: const EdgeInsets.fromLTRB(12, 16, 12, 20),
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(12, 4, 12, 18),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('AGRITRACK PRO',
+                  style: TextStyle(
+                      color: AgriTheme.darkGreen,
+                      fontSize: 12,
+                      letterSpacing: 1.2,
+                      fontWeight: FontWeight.w800)),
+              SizedBox(height: 4),
+              Text('Owner workspace',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            ]),
+          ),
+          for (final index in [0, 1, 2, 3, 4])
+            _navigationTile(index, closeDrawer: closeDrawer),
+          const Divider(height: 28),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: Text('MORE TOOLS',
+                style: TextStyle(
+                    fontSize: 11,
+                    letterSpacing: 1.2,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.black54)),
+          ),
+          for (final index in [5, 6, 7, 8, 9])
+            _navigationTile(index, closeDrawer: closeDrawer),
+        ],
+      );
+
+  int get _bottomIndex => switch (selected) {
+        0 => 0,
+        2 || 7 => 1,
+        1 || 6 => 2,
+        4 || 5 || 9 => 3,
+        3 || 8 => 4,
+        _ => 0,
+      };
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          title:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('AgriTrack Pro',
-                style: TextStyle(
-                    fontWeight: FontWeight.w800, color: AgriTheme.darkGreen)),
-            Text(labels[selected],
-                style: Theme.of(context).textTheme.labelMedium),
-          ]),
-          actions: [
-            PopupMenuButton<String>(
-              tooltip: 'Owner actions',
-              onSelected: (action) {
-                if (action == 'accounts') setState(() => selected = 3);
-                if (action == 'publish') publish();
-                if (action == 'seed') seedDemo();
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('AgriTrack Pro',
+              style: TextStyle(
+                  fontWeight: FontWeight.w800, color: AgriTheme.darkGreen)),
+          Text(labels[selected],
+              style: Theme.of(context)
+                  .textTheme
+                  .labelMedium
+                  ?.copyWith(color: AgriTheme.darkGreen)),
+        ]),
+        actions: [
+          PopupMenuButton<String>(
+            tooltip: 'Owner actions',
+            onSelected: (action) {
+              if (action == 'accounts') _select(3);
+              if (action == 'publish') publish();
+              if (action == 'seed') seedDemo();
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(
+                  value: 'accounts',
+                  child: ListTile(
+                      leading: Icon(Icons.manage_accounts),
+                      title: Text('Manage accounts'))),
+              PopupMenuItem(
+                  value: 'publish',
+                  enabled: !publishing,
+                  child: const ListTile(
+                      leading: Icon(Icons.sync),
+                      title: Text('Publish existing data'))),
+              PopupMenuItem(
+                  value: 'seed',
+                  enabled: !seeding,
+                  child: const ListTile(
+                      leading: Icon(Icons.cloud_upload_outlined),
+                      title: Text('Seed sample data'))),
+            ],
+          ),
+          IconButton(
+              tooltip: 'Sign out',
+              onPressed: () async {
+                if (await confirmLogout(context)) {
+                  await widget.repo.auth.signOut();
+                }
               },
-              itemBuilder: (_) => [
-                const PopupMenuItem(
-                    value: 'accounts',
-                    child: ListTile(
-                        leading: Icon(Icons.manage_accounts),
-                        title: Text('Manage accounts'))),
-                PopupMenuItem(
-                    value: 'publish',
-                    enabled: !publishing,
-                    child: const ListTile(
-                        leading: Icon(Icons.sync),
-                        title: Text('Publish existing data'))),
-                PopupMenuItem(
-                    value: 'seed',
-                    enabled: !seeding,
-                    child: const ListTile(
-                        leading: Icon(Icons.cloud_upload_outlined),
-                        title: Text('Seed sample data'))),
+              icon: const Icon(Icons.logout)),
+        ],
+      ),
+      drawer: wide
+          ? null
+          : Drawer(child: SafeArea(child: _navigationList(closeDrawer: true))),
+      body: Row(children: [
+        if (wide)
+          SizedBox(
+              width: 250,
+              child: ColoredBox(
+                  color: Colors.white,
+                  child: SafeArea(child: _navigationList()))),
+        Expanded(
+            child: Center(
+                child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1280),
+          child: SizedBox.expand(
+              child: IndexedStack(
+            index: selected,
+            children: [
+              for (var i = 0; i < labels.length; i++)
+                _visited.contains(i)
+                    ? _pages.putIfAbsent(i, () => _page(i))
+                    : const SizedBox.shrink()
+            ],
+          )),
+        ))),
+      ]),
+      bottomNavigationBar: wide
+          ? null
+          : NavigationBar(
+              selectedIndex: _bottomIndex,
+              onDestinationSelected: (value) =>
+                  _select(const [0, 2, 1, 4, 3][value]),
+              destinations: const [
+                NavigationDestination(
+                    icon: Icon(Icons.home_outlined), label: 'Home'),
+                NavigationDestination(
+                    icon: Icon(Icons.point_of_sale_outlined), label: 'Sales'),
+                NavigationDestination(
+                    icon: Icon(Icons.inventory_2_outlined), label: 'Inventory'),
+                NavigationDestination(
+                    icon: Icon(Icons.bar_chart_outlined), label: 'Reports'),
+                NavigationDestination(
+                    icon: Icon(Icons.people_outline), label: 'Users'),
               ],
             ),
-            IconButton(
-                tooltip: 'Sign out',
-                onPressed: () async {
-                  if (await confirmLogout(context)) {
-                    await widget.repo.auth.signOut();
-                  }
-                },
-                icon: const Icon(Icons.logout)),
-          ],
-        ),
-        drawer: Drawer(
-            child: SafeArea(
-                child: ListView(children: [
-          const Padding(
-              padding: EdgeInsets.all(20),
-              child: Text('Owner management',
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold))),
-          for (var i = 0; i < labels.length; i++)
-            ListTile(
-              leading: Icon(icons[i]),
-              title: Text(labels[i]),
-              selected: selected == i,
-              onTap: () {
-                Navigator.pop(context);
-                setState(() => selected = i);
-              },
-            ),
-        ]))),
-        body: IndexedStack(index: selected, children: pages),
-        bottomNavigationBar: selected >= 4
-            ? null
-            : NavigationBar(
-                selectedIndex: selected < 4 ? selected : 0,
-                onDestinationSelected: (value) =>
-                    setState(() => selected = value),
-                destinations: [
-                  for (var i = 0; i < 4; i++)
-                    NavigationDestination(
-                        icon: Icon(icons[i]), label: labels[i])
-                ],
-              ),
-      );
+    );
+  }
 }

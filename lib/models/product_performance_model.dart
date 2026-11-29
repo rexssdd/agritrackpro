@@ -47,6 +47,19 @@ class ProductPerformanceReport {
       products.where((product) => product.unitsSold == 0).length;
   double get revenue => revenueCentavos / 100;
 
+  int unitsFor(String productId) {
+    for (final product in products) {
+      if (product.productId == productId) return product.unitsSold;
+    }
+    return 0;
+  }
+
+  int unitsChangeFrom(ProductPerformanceReport previous) =>
+      unitsSold - previous.unitsSold;
+
+  int productChangeFrom(ProductPerformanceReport previous, String productId) =>
+      unitsFor(productId) - previous.unitsFor(productId);
+
   List<ProductPerformance> get topSellers {
     final sold = products.where((product) => product.unitsSold > 0).toList()
       ..sort((a, b) {
@@ -58,14 +71,8 @@ class ProductPerformanceReport {
     return sold.take(5).toList();
   }
 
-  List<ProductPerformance> get slowMovers {
-    final highest = products.fold<int>(
-        0, (max, product) => product.unitsSold > max ? product.unitsSold : max);
-    final slow = products
-        .where((product) =>
-            product.active &&
-            (product.unitsSold == 0 || product.unitsSold < highest))
-        .toList()
+  List<ProductPerformance> get leastSellers {
+    final slow = products.where((product) => product.active).toList()
       ..sort((a, b) {
         final byUnits = a.unitsSold.compareTo(b.unitsSold);
         return byUnits != 0
@@ -73,6 +80,15 @@ class ProductPerformanceReport {
             : a.revenueCentavos.compareTo(b.revenueCentavos);
       });
     return slow.take(5).toList();
+  }
+
+  List<ProductPerformance> get slowMovers {
+    final highest = products.fold<int>(
+        0, (max, product) => product.unitsSold > max ? product.unitsSold : max);
+    return leastSellers
+        .where(
+            (product) => product.unitsSold == 0 || product.unitsSold < highest)
+        .toList();
   }
 
   factory ProductPerformanceReport.fromRecords(

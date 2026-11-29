@@ -48,20 +48,25 @@ class StaffDashboardView extends StatelessWidget {
                       ),
                     ]))),
             const AgriSectionTitle('Quick actions'),
-            GridView.count(
-              crossAxisCount: 2,
-              childAspectRatio: 1.48,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              children: [
-                _action('Record sale', Icons.point_of_sale_outlined, 1),
-                _action('Products & stock', Icons.inventory_2_outlined, 4),
-                _action('Sales history', Icons.receipt_long_outlined, 2),
-                _action('Customer orders', Icons.local_shipping_outlined, 3),
-              ],
-            ),
+            LayoutBuilder(
+                builder: (context, constraints) => GridView.count(
+                      crossAxisCount: constraints.maxWidth >= 800 ? 4 : 2,
+                      childAspectRatio:
+                          constraints.maxWidth >= 800 ? 1.7 : 1.35,
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 10,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      children: [
+                        _action('Record sale', Icons.point_of_sale_outlined, 1),
+                        _action(
+                            'Products & stock', Icons.inventory_2_outlined, 4),
+                        _action(
+                            'Sales history', Icons.receipt_long_outlined, 2),
+                        _action('Customer orders',
+                            Icons.local_shipping_outlined, 3),
+                      ],
+                    )),
             const AgriSectionTitle('Today’s summary'),
             StreamBuilder<List<Sale>>(
               stream: repo.watchReceipts(),
@@ -134,7 +139,11 @@ class StaffDashboardView extends StatelessWidget {
                 child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(icon, color: const Color(0xFF00672E), size: 29),
+                      CircleAvatar(
+                          radius: 23,
+                          backgroundColor: const Color(0xFFE8F5E9),
+                          child: Icon(icon,
+                              color: const Color(0xFF005C24), size: 25)),
                       const SizedBox(height: 8),
                       Text(label,
                           textAlign: TextAlign.center,

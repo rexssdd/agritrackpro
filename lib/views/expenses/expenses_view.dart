@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import '../models/entities.dart';
-import '../services/store_repository.dart';
-import '../widgets/common.dart';
+import '../../models/entities.dart';
+import '../../services/store_repository.dart';
+import '../../widgets/common.dart';
 
 class ExpensesView extends StatelessWidget {
   final StoreRepository repo;

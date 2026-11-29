@@ -39,6 +39,7 @@ class FakeReportService implements ReportService {
   final List<Sale> sales;
   DateTime? from;
   DateTime? until;
+  final windows = <(DateTime, DateTime)>[];
 
   @override
   Stream<List<Product>> watchProducts() => Stream.value(products);
@@ -47,6 +48,7 @@ class FakeReportService implements ReportService {
   Stream<List<Sale>> watchSales(DateTime from, DateTime until) {
     this.from = from;
     this.until = until;
+    windows.add((from, until));
     return Stream.value(sales
         .where((sale) =>
             !sale.createdAt.isBefore(from) && sale.createdAt.isBefore(until))
@@ -77,7 +79,29 @@ void main() {
     expect(report.topSellers.first.transactions, 2);
     expect(report.topSellers.first.revenueCentavos, 49025);
     expect(report.slowMovers.map((p) => p.productId), ['genesis', 'foliar']);
+    expect(report.leastSellers.map((p) => p.productId),
+        ['genesis', 'foliar', 'urea']);
     expect(report.unsoldCount, 1);
+  });
+
+  test('compares product and store demand with the preceding period', () {
+    final current = ProductPerformanceReport.fromRecords(
+      [product('urea'), product('foliar')],
+      [
+        sale('now', DateTime(2026, 11, 18), [item('urea', 4, 400)])
+      ],
+    );
+    final previous = ProductPerformanceReport.fromRecords(
+      [product('urea'), product('foliar')],
+      [
+        sale('before', DateTime(2026, 11, 17),
+            [item('urea', 1, 100), item('foliar', 3, 300)])
+      ],
+    );
+    expect(current.unitsChangeFrom(previous), 0);
+    expect(current.productChangeFrom(previous, 'urea'), 3);
+    expect(current.productChangeFrom(previous, 'foliar'), -3);
+    expect(current.leastSellers.first.productId, 'foliar');
   });
 
   test(
@@ -97,8 +121,11 @@ void main() {
 
     model.selectPeriod(PerformancePeriod.today);
     await Future<void>.delayed(Duration.zero);
-    expect(service.from, DateTime(2026, 11, 18));
-    expect(service.until, DateTime(2026, 11, 19));
+    expect(
+        service.windows[2], (DateTime(2026, 11, 18), DateTime(2026, 11, 19)));
+    expect(
+        service.windows[3], (DateTime(2026, 11, 17), DateTime(2026, 11, 18)));
     expect(model.report?.unitsSold, 1);
+    expect(model.previousReport?.unitsSold, 0);
   });
 }

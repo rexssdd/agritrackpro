@@ -3,10 +3,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import '../views/customer/guest_catalog_view.dart';
-import '../widgets/app_logo.dart';
-import '../services/store_repository.dart';
-import '../config/theme.dart';
+import '../customer/guest_catalog_view.dart';
+import '../../widgets/app_logo.dart';
+import '../../services/store_repository.dart';
+import '../../app/theme.dart';
 
 class AuthView extends StatefulWidget {
   const AuthView({super.key, this.auth});

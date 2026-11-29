@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../services/store_repository.dart';
 import '../../models/entities.dart';
+import '../../models/product_performance_model.dart';
 import '../../widgets/common.dart';
 import '../../widgets/agri_ui.dart';
 
@@ -47,6 +48,8 @@ class DashboardView extends StatelessWidget {
                 final low = p.data!
                     .where((x) => x.active && x.stock <= x.reorderLevel)
                     .toList();
+                final productReport =
+                    ProductPerformanceReport.fromRecords(p.data!, monthSales);
                 final week = List.generate(7, (index) {
                   final day =
                       DateTime(now.year, now.month, now.day - 6 + index);
@@ -70,11 +73,15 @@ class DashboardView extends StatelessWidget {
                       builder: (context, constraints) => GridView.count(
                               shrinkWrap: true,
                               physics: const NeverScrollableScrollPhysics(),
-                              crossAxisCount: 2,
+                              crossAxisCount:
+                                  constraints.maxWidth >= 900 ? 4 : 2,
                               mainAxisSpacing: 10,
                               crossAxisSpacing: 10,
-                              childAspectRatio:
-                                  constraints.maxWidth > 600 ? 2.2 : 1.28,
+                              childAspectRatio: constraints.maxWidth >= 900
+                                  ? 1.65
+                                  : constraints.maxWidth > 600
+                                      ? 2.2
+                                      : 1.28,
                               children: [
                                 AgriMetricCard(
                                     title: 'Today’s sales',
@@ -98,6 +105,35 @@ class DashboardView extends StatelessWidget {
                                     value: peso(revenue - cost - expenses),
                                     icon: Icons.account_balance_wallet)
                               ])),
+                  AgriSectionTitle('Product sales tracker',
+                      action: TextButton(
+                          onPressed: () => onOpen?.call(9),
+                          child: const Text('See trends'))),
+                  if (productReport.topSellers.isEmpty)
+                    const Card(
+                        child: ListTile(
+                            leading: Icon(Icons.insights_outlined),
+                            title: Text('No product sales this month yet')))
+                  else
+                    Card(
+                        child: ListTile(
+                            leading: const Icon(Icons.trending_up,
+                                color: Color(0xFF087B2B)),
+                            title: Text(productReport.topSellers.first.name),
+                            subtitle: const Text('Best selling this month'),
+                            trailing: Text(
+                                '${productReport.topSellers.first.unitsSold} sold'),
+                            onTap: () => onOpen?.call(9))),
+                  if (productReport.leastSellers.length > 1)
+                    Card(
+                        child: ListTile(
+                            leading: const Icon(Icons.trending_down,
+                                color: Color(0xFFA56700)),
+                            title: Text(productReport.leastSellers.first.name),
+                            subtitle: const Text('Least selling this month'),
+                            trailing: Text(
+                                '${productReport.leastSellers.first.unitsSold} sold'),
+                            onTap: () => onOpen?.call(9))),
                   const AgriSectionTitle('Sales performance'),
                   Card(
                       child: Padding(
@@ -175,6 +211,10 @@ class DashboardView extends StatelessWidget {
                         avatar: const Icon(Icons.bar_chart_outlined),
                         label: const Text('Reports'),
                         onPressed: () => onOpen?.call(4)),
+                    ActionChip(
+                        avatar: const Icon(Icons.trending_up_outlined),
+                        label: const Text('Market trends'),
+                        onPressed: () => onOpen?.call(9)),
                     ActionChip(
                         avatar: const Icon(Icons.people_outline),
                         label: const Text('Manage staff'),

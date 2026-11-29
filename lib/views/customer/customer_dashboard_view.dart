@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../models/entities.dart';
 import '../../services/store_repository.dart';
 import '../../widgets/agri_ui.dart';
+import '../../widgets/app_logo.dart';
 import '../../widgets/common.dart';
 import '../../widgets/product_image_placeholder.dart';
 
@@ -27,6 +28,24 @@ class _CustomerDashboardViewState extends State<CustomerDashboardView> {
   Widget build(BuildContext context) => ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          Row(children: [
+            const AppLogo(size: 42),
+            const SizedBox(width: 10),
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  Text('AgriTrack Pro',
+                      style: Theme.of(context).textTheme.titleLarge),
+                  Text('Everything your farm needs',
+                      style: Theme.of(context).textTheme.bodySmall),
+                ])),
+            IconButton.filledTonal(
+                tooltip: 'Open shop',
+                onPressed: widget.onShop,
+                icon: const Icon(Icons.shopping_cart_outlined)),
+          ]),
+          const SizedBox(height: 18),
           TextField(
             onChanged: (value) => setState(() => search = value),
             decoration: const InputDecoration(
@@ -35,7 +54,7 @@ class _CustomerDashboardViewState extends State<CustomerDashboardView> {
           ),
           const SizedBox(height: 12),
           Card(
-            color: const Color(0xFF00672E),
+            color: const Color(0xFF005C24),
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Row(children: [
@@ -55,7 +74,7 @@ class _CustomerDashboardViewState extends State<CustomerDashboardView> {
                           icon: const Icon(Icons.arrow_forward, size: 18),
                           label: const Text('Shop now')),
                     ])),
-                const Icon(Icons.grass, color: Color(0xFFADE6A6), size: 80),
+                const Icon(Icons.grass, color: Color(0xFFADE6A6), size: 76),
               ]),
             ),
           ),
@@ -67,7 +86,7 @@ class _CustomerDashboardViewState extends State<CustomerDashboardView> {
                 children: [
                   _category('All', Icons.apps),
                   _category('Fertilizer', Icons.eco_outlined),
-                  _category('Insecticide', Icons.bug_report_outlined),
+                  _category('Pesticide', Icons.bug_report_outlined),
                   _category('Herbicide', Icons.grass_outlined),
                   _category('Fungicide', Icons.spa_outlined),
                 ],
@@ -91,7 +110,10 @@ class _CustomerDashboardViewState extends State<CustomerDashboardView> {
                       product.stock > 0 &&
                       (category == 'All' ||
                           product.category.toLowerCase() ==
-                              category.toLowerCase()) &&
+                              category.toLowerCase() ||
+                          (category == 'Pesticide' &&
+                              product.category.toLowerCase() ==
+                                  'insecticide')) &&
                       '${product.name} ${product.category}'
                           .toLowerCase()
                           .contains(search.toLowerCase()))
@@ -107,7 +129,11 @@ class _CustomerDashboardViewState extends State<CustomerDashboardView> {
                         physics: const NeverScrollableScrollPhysics(),
                         itemCount: products.length,
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: constraints.maxWidth > 550 ? 3 : 2,
+                            crossAxisCount: constraints.maxWidth >= 900
+                                ? 4
+                                : constraints.maxWidth > 550
+                                    ? 3
+                                    : 2,
                             mainAxisExtent: 280,
                             crossAxisSpacing: 10,
                             mainAxisSpacing: 10),

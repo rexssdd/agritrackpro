@@ -42,9 +42,12 @@ class OwnerViewModel extends ChangeNotifier {
   final DateTime Function() _clock;
   StreamSubscription<List<Product>>? _productsSubscription;
   StreamSubscription<List<Sale>>? _salesSubscription;
+  StreamSubscription<List<Sale>>? _previousSalesSubscription;
   List<Product>? _products;
   List<Sale>? _sales;
+  List<Sale>? _previousSales;
   ProductPerformanceReport? report;
+  ProductPerformanceReport? previousReport;
   PerformancePeriod period = PerformancePeriod.last30Days;
   Object? error;
 
@@ -54,25 +57,37 @@ class OwnerViewModel extends ChangeNotifier {
     if (period == value) return;
     period = value;
     report = null;
+    previousReport = null;
     error = null;
     _sales = null;
+    _previousSales = null;
     notifyListeners();
     _watchSales();
   }
 
   void _watchSales() {
     _salesSubscription?.cancel();
+    _previousSalesSubscription?.cancel();
     final now = _clock();
-    _salesSubscription =
-        service.watchSales(period.start(now), period.end(now)).listen((sales) {
+    final start = period.start(now);
+    final end = period.end(now);
+    final previousStart = start.subtract(end.difference(start));
+    _salesSubscription = service.watchSales(start, end).listen((sales) {
       _sales = sales;
+      _recalculate();
+    }, onError: _onError);
+    _previousSalesSubscription =
+        service.watchSales(previousStart, start).listen((sales) {
+      _previousSales = sales;
       _recalculate();
     }, onError: _onError);
   }
 
   void _recalculate() {
-    if (_products == null || _sales == null) return;
+    if (_products == null || _sales == null || _previousSales == null) return;
     report = ProductPerformanceReport.fromRecords(_products!, _sales!);
+    previousReport =
+        ProductPerformanceReport.fromRecords(_products!, _previousSales!);
     error = null;
     notifyListeners();
   }
@@ -80,6 +95,7 @@ class OwnerViewModel extends ChangeNotifier {
   void _onError(Object failure) {
     error = failure;
     report = null;
+    previousReport = null;
     notifyListeners();
   }
 
@@ -87,6 +103,7 @@ class OwnerViewModel extends ChangeNotifier {
   void dispose() {
     _productsSubscription?.cancel();
     _salesSubscription?.cancel();
+    _previousSalesSubscription?.cancel();
     super.dispose();
   }
 }

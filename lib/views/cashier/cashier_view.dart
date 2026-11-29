@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_functions/cloud_functions.dart';
-import '../models/entities.dart';
-import '../services/store_repository.dart';
-import '../widgets/common.dart';
-import 'cashier/receipts_view.dart';
-import '../widgets/agri_ui.dart';
-import '../widgets/product_image_placeholder.dart';
-import '../config/theme.dart';
+import '../../models/entities.dart';
+import '../../services/store_repository.dart';
+import '../../widgets/common.dart';
+import 'receipts_view.dart';
+import '../../widgets/agri_ui.dart';
+import '../../widgets/product_image_placeholder.dart';
+import '../../app/theme.dart';
 
 class SalesView extends StatefulWidget {
   final StoreRepository repo;
@@ -175,21 +175,32 @@ class _SalesViewState extends State<SalesView> {
                                           const Icon(Icons.add_circle_outline))
                                 ])))),
                     const SizedBox(height: 10),
+                    const AgriSectionTitle('Order summary'),
                     Card(
-                        color: AgriTheme.darkGreen,
                         child: Padding(
                             padding: const EdgeInsets.all(18),
-                            child: Row(children: [
-                              const Expanded(
-                                  child: Text('Total due',
-                                      style: TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.w700))),
-                              Text(peso(previewTotal),
-                                  style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.w800)),
+                            child: Column(children: [
+                              Row(children: [
+                                const Expanded(child: Text('Subtotal')),
+                                Text(peso(previewTotal)),
+                              ]),
+                              const SizedBox(height: 8),
+                              Row(children: [
+                                const Expanded(child: Text('Discount')),
+                                Text(peso(0)),
+                              ]),
+                              const Divider(height: 24),
+                              Row(children: [
+                                const Expanded(
+                                    child: Text('Total amount',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w800))),
+                                Text(peso(previewTotal),
+                                    style: const TextStyle(
+                                        color: AgriTheme.darkGreen,
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.w800)),
+                              ]),
                             ]))),
                     const SizedBox(height: 12),
                     TextField(
@@ -197,15 +208,21 @@ class _SalesViewState extends State<SalesView> {
                         decoration: const InputDecoration(
                             labelText: 'Customer name (optional)')),
                     const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                        initialValue: method,
-                        decoration:
-                            const InputDecoration(labelText: 'Payment method'),
-                        items: ['Cash', 'GCash', 'Bank transfer']
-                            .map((v) =>
-                                DropdownMenuItem(value: v, child: Text(v)))
-                            .toList(),
-                        onChanged: (v) => setState(() => method = v!)),
+                    const AgriSectionTitle('Payment method'),
+                    Wrap(spacing: 8, children: [
+                      for (final option in const [
+                        'Cash',
+                        'GCash',
+                        'Bank transfer'
+                      ])
+                        ChoiceChip(
+                            label: Text(option),
+                            selected: method == option,
+                            onSelected: (_) => setState(() {
+                                  method = option;
+                                  paymentVerified = false;
+                                })),
+                    ]),
                     const SizedBox(height: 10),
                     TextField(
                         controller: paid,
@@ -229,9 +246,8 @@ class _SalesViewState extends State<SalesView> {
                     FilledButton.icon(
                         onPressed: cart.isEmpty || saving ? null : checkout,
                         icon: const Icon(Icons.check_circle),
-                        label: Text(saving
-                            ? 'Saving transaction…'
-                            : 'Confirm payment & deduct stock')),
+                        label: Text(
+                            saving ? 'Saving transaction…' : 'Complete sale')),
                     const SizedBox(height: 24),
                     const AgriSectionTitle('Recent payments'),
                     StreamBuilder<List<Sale>>(

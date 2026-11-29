@@ -75,7 +75,7 @@ class _ReportsViewState extends State<ReportsView> {
                   child: TextButton.icon(
                     onPressed: widget.onProductPerformance,
                     icon: const Icon(Icons.stacked_bar_chart_outlined),
-                    label: const Text('Product performance'),
+                    label: const Text('Market trends by product'),
                   ),
                 ),
               const SizedBox(height: 12),

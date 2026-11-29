@@ -47,7 +47,7 @@ void main() {
                 repo: repo, onShop: () {}, onOrders: () {}))));
     await tester.pump();
     expect(find.text('Urea 46-0-0'), findsOneWidget);
-    await tester.tap(find.text('Insecticide'));
+    await tester.tap(find.text('Pesticide'));
     await tester.pump();
     expect(find.text('No matching products'), findsOneWidget);
   });
@@ -92,7 +92,8 @@ void main() {
       await tester.pumpWidget(MaterialApp(
           home: RoleWorkspace(repo: WorkspaceRepo(role.name), role: role)));
       await tester.pump();
-      expect(find.text('AgriTrack Pro'), findsOneWidget);
+      expect(find.text('AgriTrack Pro'),
+          role == StoreRole.customer ? findsNWidgets(2) : findsOneWidget);
       expect(find.text('Reports'), findsNothing);
       if (role == StoreRole.customer) {
         expect(find.text('Farm supplies\nfor better yield'), findsOneWidget);

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../config/theme.dart';
+import '../app/theme.dart';
 import 'app_logo.dart';
 
 class AgriHero extends StatelessWidget {

@@ -16,12 +16,11 @@ class ProductPerformanceView extends StatefulWidget {
 }
 
 class _ProductPerformanceViewState extends State<ProductPerformanceView> {
-  late final OwnerViewModel model =
-      OwnerViewModel(FirebaseReportService(widget.repo));
+  OwnerViewModel? _model;
 
   @override
   void dispose() {
-    model.dispose();
+    _model?.dispose();
     super.dispose();
   }
 
@@ -30,14 +29,15 @@ class _ProductPerformanceViewState extends State<ProductPerformanceView> {
     if (widget.repo.role != 'owner') {
       return const Center(child: Text('Owner access is required.'));
     }
+    final model = _model ??= OwnerViewModel(FirebaseReportService(widget.repo));
     return AnimatedBuilder(
       animation: model,
       builder: (context, _) {
         final report = model.report;
         return ListView(padding: const EdgeInsets.all(16), children: [
           const AgriHero(
-            title: 'Product performance',
-            subtitle: 'See what sells and what needs attention',
+            title: 'Market trends',
+            subtitle: 'Best and least selling products from completed sales',
             icon: Icons.bar_chart_rounded,
             compact: true,
           ),
@@ -100,7 +100,26 @@ class _ProductPerformanceViewState extends State<ProductPerformanceView> {
                             background: const Color(0xFFFFF6E5)),
                       ],
                     )),
-            const AgriSectionTitle('Best sellers'),
+            if (model.previousReport != null)
+              Card(
+                  child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(children: [
+                        const Icon(Icons.insights_outlined,
+                            color: Color(0xFF087B2B)),
+                        const SizedBox(width: 12),
+                        Expanded(
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                              const Text('Compared with the preceding period',
+                                  style:
+                                      TextStyle(fontWeight: FontWeight.w700)),
+                              Text(_changeLabel(report.unitsSold,
+                                  model.previousReport!.unitsSold)),
+                            ])),
+                      ]))),
+            const AgriSectionTitle('Best selling products'),
             if (report.topSellers.isEmpty)
               const Card(
                   child: ListTile(
@@ -111,25 +130,31 @@ class _ProductPerformanceViewState extends State<ProductPerformanceView> {
               for (var index = 0; index < report.topSellers.length; index++)
                 _productCard(report.topSellers[index],
                     rank: index + 1,
-                    maxUnits: report.topSellers.first.unitsSold),
-            const AgriSectionTitle('Slow and unsold products'),
-            if (report.slowMovers.isEmpty)
+                    maxUnits: report.topSellers.first.unitsSold,
+                    previousUnits: model.previousReport
+                            ?.unitsFor(report.topSellers[index].productId) ??
+                        0),
+            const AgriSectionTitle('Least selling products'),
+            if (report.leastSellers.isEmpty)
               const Card(
                   child: ListTile(
-                      title: Text('No slow movers in this period'),
-                      subtitle: Text(
-                          'Products with fewer sales than the top seller appear here.')))
+                      title: Text('No active products to compare'),
+                      subtitle:
+                          Text('Add products to see the least selling items.')))
             else
-              for (final product in report.slowMovers)
+              for (final product in report.leastSellers)
                 _productCard(product,
                     maxUnits: report.topSellers.isEmpty
                         ? 1
                         : report.topSellers.first.unitsSold,
+                    previousUnits:
+                        model.previousReport?.unitsFor(product.productId) ?? 0,
                     attention: true),
             const SizedBox(height: 14),
             Text(
                 'Based on completed sales only. Pending customer orders are excluded. '
-                'Revenue uses the selling price saved with each sale.',
+                'Revenue uses the selling price saved with each sale. '
+                'Rankings reflect your store sales, not the wider market.',
                 style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 24),
           ],
@@ -139,7 +164,10 @@ class _ProductPerformanceViewState extends State<ProductPerformanceView> {
   }
 
   Widget _productCard(ProductPerformance product,
-      {required int maxUnits, int? rank, bool attention = false}) {
+      {required int maxUnits,
+      required int previousUnits,
+      int? rank,
+      bool attention = false}) {
     final color = attention ? const Color(0xFFA56700) : const Color(0xFF087B2B);
     return Card(
         child: Padding(
@@ -190,7 +218,17 @@ class _ProductPerformanceViewState extends State<ProductPerformanceView> {
         Text(
             '${product.transactions} transactions • ${product.stock} ${product.unit} in stock',
             style: Theme.of(context).textTheme.bodySmall),
+        const SizedBox(height: 4),
+        Text(_changeLabel(product.unitsSold, previousUnits),
+            style: TextStyle(color: color, fontWeight: FontWeight.w600)),
       ]),
     ));
+  }
+
+  String _changeLabel(int current, int previous) {
+    final change = current - previous;
+    if (change == 0) return 'No change from preceding period';
+    if (previous == 0) return '$current new units sold this period';
+    return '${change > 0 ? '+' : ''}$change units vs preceding period';
   }
 }

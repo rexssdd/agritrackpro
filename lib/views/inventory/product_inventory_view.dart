@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import '../models/entities.dart';
-import '../services/store_repository.dart';
-import '../widgets/common.dart';
-import '../widgets/product_form_dialog.dart';
-import '../widgets/product_image_placeholder.dart';
-import '../widgets/agri_ui.dart';
-import '../config/theme.dart';
+import '../../models/entities.dart';
+import '../../services/store_repository.dart';
+import '../../widgets/common.dart';
+import '../../widgets/product_form_dialog.dart';
+import '../../widgets/product_image_placeholder.dart';
+import '../../widgets/agri_ui.dart';
+import '../../app/theme.dart';
 
 class InventoryView extends StatefulWidget {
   final StoreRepository repo;
@@ -148,94 +148,95 @@ class _InventoryViewState extends State<InventoryView> {
                     .contains(search.toLowerCase()))
             .toList();
         return Scaffold(
-            floatingActionButton: widget.isOwner || widget.canEditProducts
-                ? FloatingActionButton.extended(
-                    onPressed: () => edit(null),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Add product'))
-                : null,
             body: ListView(padding: const EdgeInsets.all(16), children: [
-              const AgriHero(
-                  title: 'Inventory',
-                  subtitle: 'Keep every product and stock level in view',
-                  icon: Icons.inventory_2_outlined,
-                  compact: true),
-              const SizedBox(height: 12),
-              TextField(
-                  onChanged: (v) => setState(() => search = v),
-                  decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search),
-                      hintText: 'Search chemicals, fertilizers…')),
-              const SizedBox(height: 12),
-              SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(children: [
-                    for (final filter in const [
-                      'All',
-                      'Low stock',
-                      'Out of stock'
-                    ]) ...[
-                      ChoiceChip(
-                          label: Text(filter),
-                          selected: stockFilter == filter,
-                          onSelected: (_) =>
-                              setState(() => stockFilter = filter)),
-                      const SizedBox(width: 8),
-                    ],
-                  ])),
-              AgriSectionTitle(
-                  stockFilter == 'All' ? 'All products' : stockFilter),
-              ...products.map((p) => Card(
-                  child: Padding(
-                      padding: const EdgeInsets.all(6),
-                      child: ListTile(
-                          leading: ProductImagePlaceholder(
-                              size: 52, imageBase64: p.imageBase64),
-                          title: Text(p.name,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700)),
-                          tileColor: p.stock <= p.reorderLevel
-                              ? Colors.orange.withValues(alpha: 0.08)
-                              : null,
-                          subtitle: Text(
-                              '${p.category}  •  ${peso(p.price)} / ${p.unit}\n${p.stock == 0 ? 'Out of stock' : p.stock <= p.reorderLevel ? 'Low stock' : 'In stock'}: ${p.stock} ${p.unit}  •  Reorder at ${p.reorderLevel}',
-                              style: TextStyle(
-                                  color: p.stock <= p.reorderLevel
-                                      ? const Color(0xFFA66000)
-                                      : AgriTheme.ink)),
-                          isThreeLine: true,
-                          trailing: widget.isOwner ||
-                                  widget.canEditProducts ||
-                                  widget.canAdjustStock
-                              ? PopupMenuButton<String>(
-                                  onSelected: (v) {
-                                    if (v == 'edit') edit(p);
-                                    if (v == 'adjust') adjust(p);
-                                    if (v == 'archive') archive(p);
-                                  },
-                                  itemBuilder: (ctx) => [
-                                        if (widget.isOwner ||
-                                            widget.canEditProducts)
-                                          const PopupMenuItem(
-                                              value: 'edit',
-                                              child: Text('Edit product')),
-                                        if (widget.canAdjustStock)
-                                          const PopupMenuItem(
-                                              value: 'adjust',
-                                              child: Text('Adjust stock')),
-                                        if (widget.isOwner ||
-                                            widget.canEditProducts)
-                                          const PopupMenuItem(
-                                              value: 'archive',
-                                              child: Text('Archive product')),
-                                      ])
-                              : const Icon(Icons.chevron_right))))),
-              if (products.isEmpty)
-                const Center(
-                    child: Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Text('No products found')))
-            ]));
+          Row(children: [
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  Text('Inventory',
+                      style: Theme.of(context).textTheme.headlineSmall),
+                  Text('Products and stock levels',
+                      style: Theme.of(context).textTheme.bodySmall),
+                ])),
+            if (widget.isOwner || widget.canEditProducts)
+              FilledButton.icon(
+                  onPressed: () => edit(null),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add product')),
+          ]),
+          const SizedBox(height: 12),
+          TextField(
+              onChanged: (v) => setState(() => search = v),
+              decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search), hintText: 'Search product')),
+          const SizedBox(height: 12),
+          SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                for (final filter in const [
+                  'All',
+                  'Low stock',
+                  'Out of stock'
+                ]) ...[
+                  ChoiceChip(
+                      label: Text(filter),
+                      selected: stockFilter == filter,
+                      onSelected: (_) => setState(() => stockFilter = filter)),
+                  const SizedBox(width: 8),
+                ],
+              ])),
+          AgriSectionTitle(stockFilter == 'All' ? 'All products' : stockFilter),
+          ...products.map((p) => Card(
+              child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: ListTile(
+                      leading: ProductImagePlaceholder(
+                          size: 52, imageBase64: p.imageBase64),
+                      title: Text(p.name,
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
+                      tileColor: p.stock <= p.reorderLevel
+                          ? Colors.orange.withValues(alpha: 0.08)
+                          : null,
+                      subtitle: Text(
+                          '${p.category}  •  ${peso(p.price)} / ${p.unit}\n${p.stock == 0 ? 'Out of stock' : p.stock <= p.reorderLevel ? 'Low stock' : 'In stock'}: ${p.stock} ${p.unit}  •  Reorder at ${p.reorderLevel}',
+                          style: TextStyle(
+                              color: p.stock <= p.reorderLevel
+                                  ? const Color(0xFFA66000)
+                                  : AgriTheme.ink)),
+                      isThreeLine: true,
+                      trailing: widget.isOwner ||
+                              widget.canEditProducts ||
+                              widget.canAdjustStock
+                          ? PopupMenuButton<String>(
+                              onSelected: (v) {
+                                if (v == 'edit') edit(p);
+                                if (v == 'adjust') adjust(p);
+                                if (v == 'archive') archive(p);
+                              },
+                              itemBuilder: (ctx) => [
+                                    if (widget.isOwner ||
+                                        widget.canEditProducts)
+                                      const PopupMenuItem(
+                                          value: 'edit',
+                                          child: Text('Edit product')),
+                                    if (widget.canAdjustStock)
+                                      const PopupMenuItem(
+                                          value: 'adjust',
+                                          child: Text('Adjust stock')),
+                                    if (widget.isOwner ||
+                                        widget.canEditProducts)
+                                      const PopupMenuItem(
+                                          value: 'archive',
+                                          child: Text('Archive product')),
+                                  ])
+                          : const Icon(Icons.chevron_right))))),
+          if (products.isEmpty)
+            const Center(
+                child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text('No products found')))
+        ]));
       });
 }
 

@@ -1,6 +1,6 @@
 import 'package:agritrack_pro/models/entities.dart';
 import 'package:agritrack_pro/services/store_repository.dart';
-import 'package:agritrack_pro/views/sales_view.dart';
+import 'package:agritrack_pro/views/cashier/cashier_view.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,9 +50,9 @@ void main() {
     await tester.tap(find.byIcon(Icons.add_circle).first);
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-        find.text('Confirm payment & deduct stock'), 200,
+        find.text('Complete sale'), 200,
         scrollable: find.byType(Scrollable).first);
-    await tester.ensureVisible(find.text('Confirm payment & deduct stock'));
+    await tester.ensureVisible(find.text('Complete sale'));
     await tester.pumpAndSettle();
   }
 
@@ -61,7 +61,7 @@ void main() {
       (tester) async {
     final repo = CheckoutRepo();
     await open(tester, repo);
-    await tester.tap(find.text('Confirm payment & deduct stock'));
+    await tester.tap(find.text('Complete sale'));
     await tester.pumpAndSettle();
     expect(repo.requests, isEmpty);
     expect(
@@ -69,7 +69,7 @@ void main() {
     expect(find.text('Retry transaction'), findsNothing);
     await tester.enterText(
         find.widgetWithText(TextField, 'Amount received (₱)'), '100');
-    await tester.tap(find.text('Confirm payment & deduct stock'));
+    await tester.tap(find.text('Complete sale'));
     await tester.pumpAndSettle();
     expect(repo.requests, ['checkout-request']);
   });
@@ -79,7 +79,7 @@ void main() {
     await open(tester, repo);
     await tester.enterText(
         find.widgetWithText(TextField, 'Amount received (₱)'), '100');
-    await tester.tap(find.text('Confirm payment & deduct stock'));
+    await tester.tap(find.text('Complete sale'));
     await tester.pumpAndSettle();
     expect(find.text('Retry transaction'), findsOneWidget);
     await tester.tap(find.text('Retry transaction'));

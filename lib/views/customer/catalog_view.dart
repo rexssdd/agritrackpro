@@ -5,7 +5,7 @@ import '../../services/store_repository.dart';
 import '../../widgets/common.dart';
 import '../../widgets/product_image_placeholder.dart';
 import '../../widgets/agri_ui.dart';
-import '../../config/theme.dart';
+import '../../app/theme.dart';
 
 class CatalogView extends StatefulWidget {
   const CatalogView({super.key, required this.repo, this.guest = false});
