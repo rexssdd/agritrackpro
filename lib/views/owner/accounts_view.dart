@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../services/store_repository.dart';
+import '../../widgets/agri_page.dart';
 
 class AccountsView extends StatefulWidget {
   const AccountsView({super.key, required this.repo});
@@ -67,7 +68,7 @@ class _AccountsViewState extends State<AccountsView> {
           if (snapshot.hasError) {
             return const Center(
                 child: Text(
-                    'Unable to load accounts. Check your connection and deploy the latest Firestore rules.'));
+                    'Unable to load accounts. Please check your connection and try again.'));
           }
           if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
@@ -89,11 +90,11 @@ class _AccountsViewState extends State<AccountsView> {
                       .compareTo('${b.data()['email'] ?? b.id}');
             });
           return ListView(padding: const EdgeInsets.all(16), children: [
-            Text('Accounts', style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 8),
-            const Text(
-                'Approve new accounts or disable store access. Password resets send an email; passwords are never visible here.'),
-            const SizedBox(height: 12),
+            const AgriPageHeader(
+                title: 'Accounts',
+                subtitle:
+                    'Manage store access, assign workspaces, and support your team.',
+                icon: Icons.manage_accounts_outlined),
             TextField(
                 onChanged: (value) => setState(() => search = value),
                 decoration: const InputDecoration(

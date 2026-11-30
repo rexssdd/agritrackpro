@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import '../../models/entities.dart';
 import '../../services/store_repository.dart';
-import '../../widgets/common.dart';
+import '../../utils/formatters.dart';
+import '../../widgets/feedback.dart';
 import 'receipts_view.dart';
 import '../../widgets/agri_ui.dart';
-import '../../widgets/product_image_placeholder.dart';
+import '../../widgets/agri_page.dart';
+import '../../widgets/product_card.dart';
 import '../../app/theme.dart';
 
 class SalesView extends StatefulWidget {
@@ -16,6 +18,8 @@ class SalesView extends StatefulWidget {
 }
 
 class _SalesViewState extends State<SalesView> {
+  late final _products = widget.repo.watchProducts();
+  late final _receipts = widget.repo.watchReceipts();
   final cart = <String, CartLine>{};
   final customer = TextEditingController(), paid = TextEditingController();
   final reference = TextEditingController();
@@ -77,7 +81,7 @@ class _SalesViewState extends State<SalesView> {
 
   @override
   Widget build(BuildContext context) => StreamBuilder<List<Product>>(
-      stream: widget.repo.watchProducts(),
+      stream: _products,
       builder: (context, s) {
         if (s.hasError) {
           return const Center(
@@ -104,171 +108,179 @@ class _SalesViewState extends State<SalesView> {
           Expanded(
               child: AbsorbPointer(
                   absorbing: saving || requestId != null,
-                  child: ListView(padding: const EdgeInsets.all(16), children: [
-                    const AgriHero(
-                        title: 'New sale',
-                        subtitle: 'Search, add products, and check out',
-                        icon: Icons.point_of_sale_outlined,
-                        compact: true),
-                    const SizedBox(height: 12),
-                    TextField(
-                        decoration: const InputDecoration(
-                            prefixIcon: Icon(Icons.search),
-                            hintText: 'Find a product'),
-                        onChanged: (v) => setState(() => search = v)),
-                    const SizedBox(height: 10),
-                    const AgriSectionTitle('Available products'),
-                    ...available.map((p) => Card(
-                        child: ListTile(
-                            leading: ProductImagePlaceholder(
-                                size: 48, imageBase64: p.imageBase64),
-                            title: Text(p.name,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w700)),
-                            subtitle: Text(
-                                '${peso(p.price)} • ${p.stock} ${p.unit} available'),
-                            trailing: IconButton(
-                                icon: const Icon(Icons.add_circle,
-                                    color: AgriTheme.green),
-                                onPressed: () {
-                                  setState(() {
-                                    final l = cart[p.id];
-                                    if (l == null) {
-                                      cart[p.id] = CartLine(p);
-                                    } else if (l.quantity < p.stock) {
-                                      l.quantity++;
-                                    }
-                                  });
-                                })))),
-                    const SizedBox(height: 16),
-                    const AgriSectionTitle('Cart'),
-                    if (cart.isEmpty)
-                      const Card(
-                          child:
-                              ListTile(title: Text('Tap + to add products'))),
-                    ...cart.values.map((l) => Card(
-                        child: ListTile(
-                            title: Text(l.product.name),
-                            subtitle: Text(
-                                '${l.quantity} × ${peso(l.product.price)}'),
-                            trailing: Wrap(
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  IconButton(
-                                      onPressed: () => setState(() {
-                                            if (l.quantity <= 1) {
-                                              cart.remove(l.product.id);
-                                            } else {
-                                              l.quantity--;
-                                            }
-                                          }),
-                                      icon: const Icon(
-                                          Icons.remove_circle_outline)),
-                                  Text('${l.quantity}'),
-                                  IconButton(
-                                      onPressed: () => setState(() {
-                                            if (l.quantity < l.product.stock) {
-                                              l.quantity++;
-                                            }
-                                          }),
-                                      icon:
-                                          const Icon(Icons.add_circle_outline))
-                                ])))),
-                    const SizedBox(height: 10),
-                    const AgriSectionTitle('Order summary'),
-                    Card(
-                        child: Padding(
-                            padding: const EdgeInsets.all(18),
-                            child: Column(children: [
-                              Row(children: [
-                                const Expanded(child: Text('Subtotal')),
-                                Text(peso(previewTotal)),
-                              ]),
-                              const SizedBox(height: 8),
-                              Row(children: [
-                                const Expanded(child: Text('Discount')),
-                                Text(peso(0)),
-                              ]),
-                              const Divider(height: 24),
-                              Row(children: [
-                                const Expanded(
-                                    child: Text('Total amount',
-                                        style: TextStyle(
-                                            fontWeight: FontWeight.w800))),
-                                Text(peso(previewTotal),
-                                    style: const TextStyle(
-                                        color: AgriTheme.darkGreen,
-                                        fontSize: 22,
-                                        fontWeight: FontWeight.w800)),
-                              ]),
-                            ]))),
-                    const SizedBox(height: 12),
-                    TextField(
-                        controller: customer,
-                        decoration: const InputDecoration(
-                            labelText: 'Customer name (optional)')),
-                    const SizedBox(height: 10),
-                    const AgriSectionTitle('Payment method'),
-                    Wrap(spacing: 8, children: [
-                      for (final option in const [
-                        'Cash',
-                        'GCash',
-                        'Bank transfer'
-                      ])
-                        ChoiceChip(
-                            label: Text(option),
-                            selected: method == option,
-                            onSelected: (_) => setState(() {
-                                  method = option;
-                                  paymentVerified = false;
-                                })),
-                    ]),
-                    const SizedBox(height: 10),
-                    TextField(
-                        controller: paid,
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        decoration: const InputDecoration(
-                            labelText: 'Amount received (₱)')),
-                    const SizedBox(height: 16),
-                    if (method != 'Cash') ...[
-                      TextField(
-                          controller: reference,
-                          decoration: const InputDecoration(
-                              labelText: 'Payment reference number')),
-                      CheckboxListTile(
-                          value: paymentVerified,
-                          onChanged: (value) =>
-                              setState(() => paymentVerified = value ?? false),
-                          title: const Text(
-                              'I verified this payment in the receiving account')),
-                    ],
-                    FilledButton.icon(
-                        onPressed: cart.isEmpty || saving ? null : checkout,
-                        icon: const Icon(Icons.check_circle),
-                        label: Text(
-                            saving ? 'Saving transaction…' : 'Complete sale')),
-                    const SizedBox(height: 24),
-                    const AgriSectionTitle('Recent payments'),
-                    StreamBuilder<List<Sale>>(
-                        stream: widget.repo.watchReceipts(),
-                        builder: (context, ss) {
-                          if (!ss.hasData) return const SizedBox();
-                          return Column(
-                              children: ss.data!
-                                  .take(10)
-                                  .map((x) => Card(
-                                      child: ListTile(
-                                          title: Text(peso(x.total)),
-                                          subtitle: Text(
-                                              '${stamp(x.createdAt)} • ${x.method}'),
-                                          trailing:
-                                              Text('${x.items.length} items'),
-                                          onTap: () =>
-                                              showReceipt(context, x))))
-                                  .toList());
-                        })
-                  ]))),
+                  child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const AgriHero(
+                                title: 'New sale',
+                                subtitle: 'Search, add products, and check out',
+                                icon: Icons.point_of_sale_outlined,
+                                compact: true),
+                            const SizedBox(height: 12),
+                            TextField(
+                                decoration: const InputDecoration(
+                                    prefixIcon: Icon(Icons.search),
+                                    hintText: 'Find a product'),
+                                onChanged: (v) => setState(() => search = v)),
+                            const SizedBox(height: 10),
+                            const AgriSectionTitle('Available products'),
+                            if (available.isEmpty)
+                              const AgriEmptyState(
+                                  title: 'No available products',
+                                  message:
+                                      'Try a different search or check current stock.',
+                                  icon: Icons.inventory_2_outlined),
+                            ProductGrid(
+                                itemCount: available.length,
+                                itemBuilder: (context, index) {
+                                  final p = available[index];
+                                  return ProductCard(
+                                      key: ValueKey(p.id),
+                                      product: p,
+                                      footer: FilledButton.icon(
+                                          icon: const Icon(Icons.add_circle,
+                                              size: 18),
+                                          label: const Text('Add to cart'),
+                                          onPressed: (cart[p.id]?.quantity ??
+                                                      0) >=
+                                                  p.stock
+                                              ? null
+                                              : () => setState(() {
+                                                    final line = cart[p.id];
+                                                    if (line == null) {
+                                                      cart[p.id] = CartLine(p);
+                                                    } else if (line.quantity <
+                                                        p.stock) {
+                                                      line.quantity++;
+                                                    }
+                                                  })));
+                                }),
+                            const SizedBox(height: 16),
+                            const AgriSectionTitle('Cart'),
+                            if (cart.isEmpty)
+                              const Card(
+                                  child: ListTile(
+                                      title: Text('Tap + to add products'))),
+                            ...cart.values.map((l) => Card(
+                                child: ProductSummary(
+                                    product: l.product,
+                                    subtitle:
+                                        '${l.quantity} × ${peso(l.product.price)}',
+                                    controls: ProductQuantityControl(
+                                        quantity: l.quantity,
+                                        onRemove: () => setState(() {
+                                              if (l.quantity <= 1) {
+                                                cart.remove(l.product.id);
+                                              } else {
+                                                l.quantity--;
+                                              }
+                                            }),
+                                        onAdd: l.quantity >= l.product.stock
+                                            ? null
+                                            : () => setState(
+                                                () => l.quantity++))))),
+                            const SizedBox(height: 10),
+                            const AgriSectionTitle('Order summary'),
+                            Card(
+                                child: Padding(
+                                    padding: const EdgeInsets.all(18),
+                                    child: Column(children: [
+                                      Row(children: [
+                                        const Expanded(child: Text('Subtotal')),
+                                        Text(peso(previewTotal)),
+                                      ]),
+                                      const SizedBox(height: 8),
+                                      Row(children: [
+                                        const Expanded(child: Text('Discount')),
+                                        Text(peso(0)),
+                                      ]),
+                                      const Divider(height: 24),
+                                      Row(children: [
+                                        const Expanded(
+                                            child: Text('Total amount',
+                                                style: TextStyle(
+                                                    fontWeight:
+                                                        FontWeight.w800))),
+                                        Text(peso(previewTotal),
+                                            style: const TextStyle(
+                                                color: AgriTheme.darkGreen,
+                                                fontSize: 22,
+                                                fontWeight: FontWeight.w800)),
+                                      ]),
+                                    ]))),
+                            const SizedBox(height: 12),
+                            TextField(
+                                controller: customer,
+                                decoration: const InputDecoration(
+                                    labelText: 'Customer name (optional)')),
+                            const SizedBox(height: 10),
+                            const AgriSectionTitle('Payment method'),
+                            Wrap(spacing: 8, children: [
+                              for (final option in const [
+                                'Cash',
+                                'Bank transfer'
+                              ])
+                                ChoiceChip(
+                                    label: Text(option),
+                                    selected: method == option,
+                                    onSelected: (_) => setState(() {
+                                          method = option;
+                                          paymentVerified = false;
+                                        })),
+                            ]),
+                            const SizedBox(height: 10),
+                            const Text(
+                                'GCash purchases use customer orders with payment proof and owner verification.'),
+                            TextField(
+                                controller: paid,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                        decimal: true),
+                                decoration: const InputDecoration(
+                                    labelText: 'Amount received (₱)')),
+                            const SizedBox(height: 16),
+                            if (method != 'Cash') ...[
+                              TextField(
+                                  controller: reference,
+                                  decoration: const InputDecoration(
+                                      labelText: 'Payment reference number')),
+                              CheckboxListTile(
+                                  value: paymentVerified,
+                                  onChanged: (value) => setState(
+                                      () => paymentVerified = value ?? false),
+                                  title: const Text(
+                                      'I verified this payment in the receiving account')),
+                            ],
+                            FilledButton.icon(
+                                onPressed:
+                                    cart.isEmpty || saving ? null : checkout,
+                                icon: const Icon(Icons.check_circle),
+                                label: Text(saving
+                                    ? 'Saving transaction…'
+                                    : 'Complete sale')),
+                            const SizedBox(height: 24),
+                            const AgriSectionTitle('Recent payments'),
+                            StreamBuilder<List<Sale>>(
+                                stream: _receipts,
+                                builder: (context, ss) {
+                                  if (!ss.hasData) return const SizedBox();
+                                  return Column(
+                                      children: ss.data!
+                                          .take(10)
+                                          .map((x) => Card(
+                                              child: ListTile(
+                                                  title: Text(peso(x.total)),
+                                                  subtitle: Text(
+                                                      '${stamp(x.createdAt)} • ${x.method}'),
+                                                  trailing: Text(
+                                                      '${x.items.length} items'),
+                                                  onTap: () =>
+                                                      showReceipt(context, x))))
+                                          .toList());
+                                })
+                          ])))),
         ]);
       });
 }

@@ -5,8 +5,8 @@ A Flutter source project for an agricultural supply store: email/password staff 
 ## Firebase setup (required before running)
 1. Install Flutter and Dart SDK; run `flutter doctor`.
 2. Create a Firebase project at https://console.firebase.google.com and enable **Authentication → Email/Password** and **Cloud Firestore**.
-3. In this folder run `flutter create .` to generate platform-specific Android/iOS files (these are not bundled).
-4. Install Firebase CLI and FlutterFire CLI (`dart pub global activate flutterfire_cli`), log in, then run `flutterfire configure` for your Firebase project. This generates the platform configuration files. `main.dart` calls `Firebase.initializeApp()`; on **Android/iOS**, the generated native Firebase config supports this. For web, modify initialization to use `DefaultFirebaseOptions.currentPlatform` from generated `firebase_options.dart`.
+3. Platform folders are included. Connect an Android/iOS device or emulator, or enable a supported desktop/web target.
+4. Install Firebase CLI and FlutterFire CLI (`dart pub global activate flutterfire_cli`), log in, then run `flutterfire configure` for your Firebase project. Startup already initializes Firebase with `DefaultFirebaseOptions.currentPlatform` from the generated `firebase_options.dart`.
 5. Run `flutter pub get`.
 6. Install the backend dependencies with `npm.cmd --prefix functions ci`, then deploy the functions and rules together with `firebase.cmd deploy --only functions,firestore:rules --project agritrackpro-73030`. See [backend deployment](functions/README.md) for billing/runtime requirements and existing-store migration.
 7. In Firebase Authentication, manually create an owner account (email/password). Copy its UID and create `users/{uid}` in Firestore with fields `role: "owner"` and `active: true`. For staff, create their Auth user and `users/{uid}` with `role: "staff"` and `active: true`. Never expose a self-service role assignment in the client.
@@ -63,10 +63,12 @@ Web uses Firebase's Google popup flow; configure authorized domains in Firebase.
 
 ## Project folders
 
-Active owners see a dedicated Owner console with Overview, Products, Sales,
-and Accounts tabs. Reports and Expenses are available from its navigation menu.
-Cashiers, inventory personnel, customers and legacy staff have role-specific
-workspaces. Only owners can read costs, financial source records and profit reports.
+All roles use responsive workspaces with persistent navigation on wide screens
+and role-specific bottom navigation on phones. Sections load on first visit and
+retain their state when switching. The owner console includes Overview, Products,
+Sales, Accounts, Reports, Expenses, Stock history, Receipts, GCash QR, Market trends,
+and Orders. Only owners can view product costs and profit reports; inventory
+personnel can record and read operating expenses.
 
 The Stock tab's Add product button opens a validated product form for name,
 classification (stored as `category`), description, selling price, purchase cost,
@@ -80,12 +82,38 @@ saved photos, falling back to placeholders for missing or invalid images. Fully
 rebuild after adding the native image picker plugin. Editing product details
 preserves stock; use Adjust stock for changes.
 
-- `lib/models` — typed product, sale, expense entities
-- `lib/services` — Firestore streams and transactional checkout/stock logic
-- `lib/views` — login, dashboard, inventory, POS, reports, expenses
-- `lib/widgets` — common UI and currency formatting
-- `lib/config` — Material 3 green theme
-- `firestore.rules` — initial access-control rules
+- [lib/app](lib/app) — application entry widget and shared Material 3 theme
+- [lib/models](lib/models) — Firebase entities and report/dashboard calculations
+- [lib/services](lib/services) — Firebase repository, report queries, and demo seeding
+- [lib/viewmodels](lib/viewmodels) — product performance state and subscriptions
+- [lib/views/workspace](lib/views/workspace) — access routing and role navigation
+- [lib/views/owner](lib/views/owner) — owner overview, accounts, reports, and payment settings
+- [lib/views/cashier](lib/views/cashier) — checkout and receipts
+- [lib/views/inventory](lib/views/inventory) — product inventory and stock movement history
+- [lib/views/orders](lib/views/orders) — shared customer order tracking and confirmation
+- [lib/views/customer](lib/views/customer) — customer home, shopping, and guest catalog
+- [lib/views/staff](lib/views/staff), [lib/views/expenses](lib/views/expenses), [lib/views/auth](lib/views/auth) — daily operations, expenses, and sign-in
+- [lib/widgets](lib/widgets) — reusable page headers, panels, cards, forms, and feedback
+- [lib/utils](lib/utils) — shared currency and date formatting
+- [test](test) — widget, calculation, permissions, and checkout regression tests
+- [functions](functions) and [firestore.rules](firestore.rules) — trusted business mutations and access rules
+
+Unused in-memory prototype screens and their duplicate models have been removed.
+Use `StoreRepository` for business data; do not introduce a second local store.
+
+### Local verification
+
+```powershell
+flutter analyze --no-pub
+flutter test --no-pub
+npm.cmd --prefix functions test
+npm.cmd --prefix functions run check
+```
+
+The dashboard tests cover phone/desktop layouts, owner order navigation, retry,
+receipt details, and weekly sales spanning a month/year boundary. Expense tests
+verify validation and preservation of form data after a failed save. Tests use
+fake repositories; they do not modify live Firebase records.
 
 ## Operational notes / limits
 - **No real GCash or bank payment gateway is integrated.** The cashier records the method only after verifying external payment. This is not an automatic payment collection service.
@@ -93,9 +121,9 @@ preserves stock; use Adjust stock for changes.
 - Checkout uses a Firestore transaction to update product stocks and save the sale atomically, preventing concurrent overselling when all writes use this app's transaction path.
 - Business writes now use an authenticated Firebase callable with role and input validation. Rules deny direct client business writes. Deploy both functions and rules before using the updated app; see [backend deployment](functions/README.md).
 - Reports query the selected period and calculate gross profit and estimated net profit without the previous 500-record cutoff. Add server aggregates before scaling to very large transaction volumes.
-- This code was assembled without Flutter SDK in the execution environment; it has **not been compiled or tested on a device**. Run `flutter analyze`, test in the Firebase Emulator Suite, and fix any SDK/version-specific issues before deployment.
+- Local analyzer and widget tests verify the client without live Firebase writes. Validate real sign-in, image selection, printing, and callable operations on your target device with your deployed Firebase configuration before release.
 - Firestore may require indexes depending on future query changes; check console prompts.
-- Role assignment, stock history and detailed digital receipts are available. Expiry/batch tracking, refunds, durable offline checkout, receipt PDFs and tax computation remain outside scope.
+- Role assignment, stock history, detailed digital receipts, and printing/sharing confirmed order receipts are available. Expiry/batch tracking, refunds, durable offline checkout, and tax computation remain outside scope.
 
 ## Seed sample products and expenses
 
@@ -106,4 +134,3 @@ The seeder uses stable demo- document IDs and a single transaction. Repeated run
 ## Role workspaces and backend deployment
 
 See [functions/README.md](functions/README.md) for deployment, existing-store catalog/receipt migration, role assignment, permissions and emulator checks. Guests can browse the public safe catalog; approved customer accounts can submit pickup or cash-on-delivery preorders with cash or GCash selected as the payment method.
-

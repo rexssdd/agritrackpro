@@ -13,6 +13,7 @@ class ProductPerformance {
     required this.transactions,
     this.lastSoldAt,
     this.imageBase64 = '',
+    this.description = '',
   });
 
   final String productId;
@@ -26,6 +27,7 @@ class ProductPerformance {
   final int transactions;
   final DateTime? lastSoldAt;
   final String imageBase64;
+  final String description;
 
   double get revenue => revenueCentavos / 100;
 }
@@ -146,6 +148,7 @@ class ProductPerformanceReport {
               stock: totals.product.stock,
               active: totals.product.active,
               imageBase64: totals.product.imageBase64,
+              description: totals.product.description,
               unitsSold: totals.unitsSold,
               revenueCentavos: totals.revenueCentavos,
               transactions: totals.transactions,

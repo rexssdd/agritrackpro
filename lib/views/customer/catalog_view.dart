@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
+import '../../widgets/feedback.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../models/entities.dart';
 import '../../services/store_repository.dart';
-import '../../widgets/common.dart';
-import '../../widgets/product_image_placeholder.dart';
+import '../../utils/formatters.dart';
+import '../../widgets/product_card.dart';
 import '../../widgets/agri_ui.dart';
 import '../../app/theme.dart';
 
@@ -108,27 +109,10 @@ class _CatalogViewState extends State<CatalogView> {
                     style: Theme.of(context).textTheme.bodyMedium),
                 const SizedBox(height: 14),
                 Card(
-                    elevation: 0,
-                    color:
-                        Theme.of(context).colorScheme.surfaceContainerHighest,
-                    child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Row(children: [
-                          ProductImagePlaceholder(
-                              imageBase64: product.imageBase64, size: 58),
-                          const SizedBox(width: 12),
-                          Expanded(
-                              child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                Text(product.name,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w700)),
-                                Text(
-                                    '${peso(product.price)} / ${product.unit}'),
-                                Text('${product.stock} available'),
-                              ])),
-                        ]))),
+                    child: ProductSummary(
+                        product: product,
+                        subtitle:
+                            '${peso(product.price)} / ${product.unit}\n${product.stock} available')),
                 const SizedBox(height: 14),
                 Text('Contact and delivery',
                     style: Theme.of(context)
@@ -229,12 +213,13 @@ class _CatalogViewState extends State<CatalogView> {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(e.code == 'email-already-in-use'
                 ? 'This Gmail already has an account. Sign in to continue.'
-                : 'Unable to create account: ${e.message ?? e.code}')));
+                : userErrorText(e,
+                    fallback:
+                        'Unable to create your account. Please try again.'))));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        errorMessage(context, e);
       }
     } finally {
       disposeFields();
@@ -283,52 +268,22 @@ class _CatalogViewState extends State<CatalogView> {
               const Padding(
                   padding: EdgeInsets.all(24),
                   child: Text('No matching products.')),
-            for (final p in items)
-              Card(
-                  child: ListTile(
-                leading: ProductImagePlaceholder(
-                    imageBase64: p.imageBase64, size: 56),
-                title: Text(p.name,
-                    style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: Text(
-                    '${p.category}\n${p.stock > 0 ? 'In stock' : 'Out of stock'}'),
-                trailing: widget.guest
-                    ? const Icon(Icons.lock_outline)
-                    : Text('${peso(p.price)} / ${p.unit}'),
-                isThreeLine: true,
-                onTap: () => showDialog<void>(
-                    context: context,
-                    builder: (context) => AlertDialog(
-                          title: Text(p.name),
-                          content: SingleChildScrollView(
-                              child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                ProductImagePlaceholder(
-                                    imageBase64: p.imageBase64, size: 160),
-                                Text(p.description.isEmpty
-                                    ? p.category
-                                    : p.description),
-                                Text('${peso(p.price)} / ${p.unit}'),
-                                Text(p.stock > 0
-                                    ? 'Available in store'
-                                    : 'Currently out of stock'),
-                              ])),
-                          actions: [
-                            if (widget.guest)
-                              FilledButton(
-                                  onPressed: () {
-                                    Navigator.pop(context);
-                                    guestOrder(p);
-                                  },
-                                  child:
-                                      const Text('Create account and order')),
-                            TextButton(
-                                onPressed: () => Navigator.pop(context),
-                                child: const Text('Close'))
-                          ],
-                        )),
-              )),
+            ProductGrid(
+                itemCount: items.length,
+                itemBuilder: (context, index) {
+                  final p = items[index];
+                  void details() => showProductDetails(context, p,
+                      onOrder: widget.guest && p.stock > 0
+                          ? () => guestOrder(p)
+                          : null);
+                  return ProductCard(
+                      key: ValueKey(p.id),
+                      product: p,
+                      onTap: details,
+                      footer: OutlinedButton(
+                          onPressed: details,
+                          child: const Text('View product')));
+                }),
           ]);
         },
       );

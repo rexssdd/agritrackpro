@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/entities.dart';
 import '../services/store_repository.dart';
-import 'product_image_placeholder.dart';
+import 'product_card.dart';
 
 class ProductFormDialog extends StatefulWidget {
   const ProductFormDialog(
@@ -102,6 +102,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
           controller: controller,
           enabled: !saving,
           maxLines: lines,
+          maxLength: label == 'Description' ? 2000 : null,
           keyboardType: money
               ? const TextInputType.numberWithOptions(decimal: true)
               : integer
@@ -115,10 +116,18 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
               prefixText: money ? '₱ ' : null,
               hintText: label == 'Classification'
                   ? 'e.g. Fertilizer, Pesticide, Seeds, Tools'
+                  : label == 'Description'
+                      ? 'Describe the product, its use, size and key features'
+                      : null,
+              helperText: label == 'Description'
+                  ? 'Required. Help customers identify and understand this product.'
                   : null),
           validator: (value) {
             final text = value?.trim() ?? '';
             if (text.isEmpty) return 'Enter ${label.toLowerCase()}';
+            if (label == 'Description' && text.length > 2000) {
+              return 'Keep the description within 2,000 characters';
+            }
             if (money) {
               final number = double.tryParse(text);
               if (number == null || !number.isFinite || number < 0) {
@@ -161,7 +170,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
         content: SingleChildScrollView(
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          ProductImagePlaceholder(imageBase64: draft.imageBase64, size: 140),
+          ProductPhotoPreview(imageBase64: draft.imageBase64),
           const SizedBox(height: 12),
           Text(draft.name, style: Theme.of(context).textTheme.titleLarge),
           Text('Category: ${draft.category}'),
@@ -215,8 +224,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          ProductImagePlaceholder(
-                              imageBase64: imageBase64, size: 120),
+                          ProductPhotoPreview(imageBase64: imageBase64),
                           const SizedBox(height: 8),
                           OutlinedButton.icon(
                               onPressed: saving || picking ? null : pickImage,
@@ -234,7 +242,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                                     : () => setState(() => imageBase64 = ''),
                                 child: const Text('Remove photo')),
                           const Text(
-                              'Optional product thumbnail. Saved when you tap Save product.'),
+                              'Optional product photo. Saved when you tap Save product.'),
                           const SizedBox(height: 16),
                           field('Product name', name),
                           field('Classification', classification),

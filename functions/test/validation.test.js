@@ -25,3 +25,22 @@ test('nonfinite monetary values and oversized images are rejected', () => {
   for (const amount of [NaN, Infinity, -1, '10']) assert.throws(() => v.money(amount));
   assert.throws(() => v.product({...product, category: 'Seeds', description: '', reorderLevel: 1, imageBase64: 'a'.repeat(163841)}));
 });
+
+test('cart totals reject unsafe arithmetic and unsupported amounts', () => {
+  assert.throws(() => v.saleLines([{productId:'rice',quantity:2}],
+    [{...product, price:1e9, stock:2}]), /supported limit/);
+  assert.throws(() => v.saleLines([{productId:'rice',quantity:1e7}],
+    [{...product, price:1, cost:1e9, stock:1e7}]), /supported limit/);
+});
+
+test('active products require a description and publish it to the catalog', () => {
+  const input = {...product, category:'Seeds', reorderLevel:1};
+  for (const description of [undefined, '', '   ', 'x'.repeat(2001)]) {
+    assert.throws(() => v.product({...input, description}));
+  }
+  const saved = v.product({...input, description:'  Rice seeds supplied in bags for planting.  '});
+  assert.equal(saved.description,'Rice seeds supplied in bags for planting.');
+  assert.equal(v.catalog(saved).description,saved.description);
+  // Old records without descriptions can still be archived.
+  assert.equal(v.product({...input, active:false}).description,'');
+});

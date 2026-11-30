@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import '../../models/payment_models.dart';
 import '../../models/entities.dart';
 import '../../services/store_repository.dart';
 import '../../widgets/agri_ui.dart';
 import '../../widgets/app_logo.dart';
-import '../../widgets/common.dart';
-import '../../widgets/product_image_placeholder.dart';
+import '../../utils/formatters.dart';
+import '../../widgets/product_card.dart';
+import '../../widgets/agri_farm_background.dart';
 
 class CustomerDashboardView extends StatefulWidget {
   const CustomerDashboardView(
@@ -21,12 +23,16 @@ class CustomerDashboardView extends StatefulWidget {
 }
 
 class _CustomerDashboardViewState extends State<CustomerDashboardView> {
+  late final _products = widget.repo.watchProducts();
+  late Stream<List<CustomerOrder>> _orders = widget.repo.watchCustomerOrders();
   String search = '';
   String category = 'All';
 
   @override
-  Widget build(BuildContext context) => ListView(
-        padding: const EdgeInsets.all(16),
+  Widget build(BuildContext context) => SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(children: [
             const AppLogo(size: 42),
@@ -53,8 +59,9 @@ class _CustomerDashboardViewState extends State<CustomerDashboardView> {
                 prefixIcon: Icon(Icons.search)),
           ),
           const SizedBox(height: 12),
-          Card(
-            color: const Color(0xFF005C24),
+          AgriFarmBackground(
+            banner: true,
+            borderRadius: BorderRadius.circular(24),
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Row(children: [
@@ -95,7 +102,7 @@ class _CustomerDashboardViewState extends State<CustomerDashboardView> {
               action: TextButton(
                   onPressed: widget.onShop, child: const Text('See all'))),
           StreamBuilder<List<Product>>(
-            stream: widget.repo.watchProducts(),
+            stream: _products,
             builder: (context, snapshot) {
               if (snapshot.hasError) {
                 return const Card(
@@ -123,78 +130,30 @@ class _CustomerDashboardViewState extends State<CustomerDashboardView> {
                 return const Card(
                     child: ListTile(title: Text('No matching products')));
               }
-              return LayoutBuilder(
-                  builder: (context, constraints) => GridView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemCount: products.length,
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: constraints.maxWidth >= 900
-                                ? 4
-                                : constraints.maxWidth > 550
-                                    ? 3
-                                    : 2,
-                            mainAxisExtent: 280,
-                            crossAxisSpacing: 10,
-                            mainAxisSpacing: 10),
-                        itemBuilder: (context, index) {
-                          final product = products[index];
-                          return Card(
-                              child: InkWell(
-                            onTap: widget.onShop,
-                            borderRadius: BorderRadius.circular(20),
-                            child: Padding(
-                              padding: const EdgeInsets.all(10),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Center(
-                                      child: ProductImagePlaceholder(
-                                          imageBase64: product.imageBase64,
-                                          size: 82)),
-                                  const SizedBox(height: 7),
-                                  Text(product.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.w700)),
-                                  Text(product.category,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall),
-                                  const Spacer(),
-                                  Text(peso(product.price),
-                                      style: const TextStyle(
-                                          color: Color(0xFF00672E),
-                                          fontWeight: FontWeight.w800)),
-                                  Text(
-                                      '${product.stock} ${product.unit} available',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall),
-                                  const SizedBox(height: 6),
-                                  SizedBox(
-                                      width: double.infinity,
-                                      child: FilledButton(
-                                          onPressed: widget.onShop,
-                                          child: const Text('View in shop'))),
-                                ],
-                              ),
-                            ),
-                          ));
-                        },
-                      ));
+
+              return ProductGrid(
+                  itemCount: products.length,
+                  itemBuilder: (context, index) => ProductCard(
+                      product: products[index],
+                      onTap: widget.onShop,
+                      footer: FilledButton(
+                          onPressed: widget.onShop,
+                          child: const Text('View in shop'))));
             },
           ),
           const AgriSectionTitle('Recent orders'),
           StreamBuilder<List<CustomerOrder>>(
-            stream: widget.repo.watchCustomerOrders(),
+            stream: _orders,
             builder: (context, snapshot) {
               if (snapshot.hasError) {
-                return const Card(
-                    child: ListTile(title: Text('Unable to load orders')));
+                return Card(
+                    child: ListTile(
+                        title: const Text('Unable to load orders'),
+                        subtitle: const Text('Please try again in a moment.'),
+                        trailing: TextButton(
+                            onPressed: () => setState(() =>
+                                _orders = widget.repo.watchCustomerOrders()),
+                            child: const Text('Retry'))));
               }
               if (!snapshot.hasData) {
                 return const LinearProgressIndicator();
@@ -214,7 +173,8 @@ class _CustomerDashboardViewState extends State<CustomerDashboardView> {
                       child: ListTile(
                           leading: const Icon(Icons.local_shipping_outlined),
                           title: Text(peso(order.total)),
-                          subtitle: Text(order.status),
+                          subtitle: Text(
+                              '${paymentLabel(order.paymentStatus)} · ${orderLabel(order.orderStatus)}'),
                           trailing: const Icon(Icons.chevron_right),
                           onTap: widget.onOrders)),
                 TextButton(
@@ -224,7 +184,7 @@ class _CustomerDashboardViewState extends State<CustomerDashboardView> {
             },
           ),
         ],
-      );
+      ));
 
   Widget _category(String label, IconData icon) => Padding(
         padding: const EdgeInsets.only(right: 10),

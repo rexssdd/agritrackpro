@@ -15,17 +15,24 @@ class ProductRepo extends Fake implements StoreRepository {
 }
 
 void main() {
-  testWidgets('Product modal validates values and persists all product fields', (tester) async {
+  testWidgets('Product modal validates values and persists all product fields',
+      (tester) async {
     final repo = ProductRepo();
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ProductFormDialog(repo: repo))));
+    await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: ProductFormDialog(repo: repo))));
     expect(find.byIcon(Icons.image_outlined), findsOneWidget);
     Future<void> fill(String label, String text) async {
       final field = find.widgetWithText(TextFormField, label);
       await tester.ensureVisible(field);
       await tester.enterText(field, text);
     }
+
     await fill('Product name', 'Organic fertilizer');
     await fill('Classification', 'Fertilizer');
+    await tester.tap(find.text('Save product'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter description'), findsOneWidget);
+    expect(repo.saved, isNull);
     await fill('Description', 'For vegetables');
     await fill('Selling price', '250.50');
     await fill('Purchase cost', '190');
@@ -41,7 +48,8 @@ void main() {
     await tester.tap(find.text('Confirm and save'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Unable to save.'), findsOneWidget);
-    expect(find.widgetWithText(TextFormField, 'Organic fertilizer'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Organic fertilizer'),
+        findsOneWidget);
     repo.fail = false;
     await tester.tap(find.text('Save product'));
     await tester.pumpAndSettle();

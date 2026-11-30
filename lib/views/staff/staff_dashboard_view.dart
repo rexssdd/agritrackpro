@@ -1,24 +1,39 @@
 import 'package:flutter/material.dart';
+import '../../widgets/product_card.dart';
 import '../../models/entities.dart';
 import '../../services/store_repository.dart';
 import '../../widgets/agri_ui.dart';
-import '../../widgets/common.dart';
+import '../../widgets/agri_page.dart';
+import '../../utils/formatters.dart';
 
-class StaffDashboardView extends StatelessWidget {
+class StaffDashboardView extends StatefulWidget {
   const StaffDashboardView(
       {super.key, required this.repo, required this.onOpen});
   final StoreRepository repo;
   final ValueChanged<int> onOpen;
 
   @override
+  State<StaffDashboardView> createState() => _StaffDashboardViewState();
+}
+
+class _StaffDashboardViewState extends State<StaffDashboardView> {
+  late final _products = widget.repo.watchProducts();
+  late final _receipts = widget.repo.watchReceipts();
+  void onOpen(int index) => widget.onOpen(index);
+
+  @override
   Widget build(BuildContext context) => StreamBuilder<List<Product>>(
-        stream: repo.watchProducts(),
+        stream: _products,
         builder: (context, productsSnapshot) {
           final products = productsSnapshot.data ?? <Product>[];
           final low = products
               .where((p) => p.active && p.stock <= p.reorderLevel)
               .toList();
           return ListView(padding: const EdgeInsets.all(16), children: [
+            const AgriPageHeader(
+                title: 'Daily operations',
+                subtitle: 'Everything you need to keep the store moving.',
+                icon: Icons.space_dashboard_outlined),
             Card(
                 child: Padding(
                     padding: const EdgeInsets.all(16),
@@ -48,28 +63,19 @@ class StaffDashboardView extends StatelessWidget {
                       ),
                     ]))),
             const AgriSectionTitle('Quick actions'),
-            LayoutBuilder(
-                builder: (context, constraints) => GridView.count(
-                      crossAxisCount: constraints.maxWidth >= 800 ? 4 : 2,
-                      childAspectRatio:
-                          constraints.maxWidth >= 800 ? 1.7 : 1.35,
-                      mainAxisSpacing: 10,
-                      crossAxisSpacing: 10,
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      children: [
-                        _action('Record sale', Icons.point_of_sale_outlined, 1),
-                        _action(
-                            'Products & stock', Icons.inventory_2_outlined, 4),
-                        _action(
-                            'Sales history', Icons.receipt_long_outlined, 2),
-                        _action('Customer orders',
-                            Icons.local_shipping_outlined, 3),
-                      ],
-                    )),
+            AgriResponsiveGrid(
+              minItemWidth: 155,
+              itemHeight: 140,
+              children: [
+                _action('Record sale', Icons.point_of_sale_outlined, 1),
+                _action('Products & stock', Icons.inventory_2_outlined, 4),
+                _action('Sales history', Icons.receipt_long_outlined, 2),
+                _action('Customer orders', Icons.local_shipping_outlined, 3),
+              ],
+            ),
             const AgriSectionTitle('Today’s summary'),
             StreamBuilder<List<Sale>>(
-              stream: repo.watchReceipts(),
+              stream: _receipts,
               builder: (context, salesSnapshot) {
                 final now = DateTime.now();
                 final today = salesSnapshot.data
@@ -119,12 +125,10 @@ class StaffDashboardView extends StatelessWidget {
                       title: Text('Stock levels look good')))
             else
               ...low.take(4).map((p) => Card(
-                      child: ListTile(
-                    leading: const Icon(Icons.warning_amber_rounded,
-                        color: Color(0xFFA56700)),
-                    title: Text(p.name),
-                    subtitle: Text('${p.stock} ${p.unit} remaining'),
+                      child: InkWell(
                     onTap: () => onOpen(4),
+                    child: ProductSummary(
+                        product: p, subtitle: '${p.stock} ${p.unit} remaining'),
                   ))),
           ]);
         },

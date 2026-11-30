@@ -15,7 +15,7 @@ before(async () => {
   if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('Run with firebase emulators:exec. Never run against production.');
   env = await initializeTestEnvironment({projectId, firestore: {rules: fs.readFileSync('../firestore.rules', 'utf8')}});
   await env.clearFirestore();
-  for (const role of ['owner','cashier','inventory','customer','staff','disabled']) {
+  for (const role of ['owner','cashier','inventory','customer','staff','disabled','otherCustomer','otherOwner']) {
     const app = initializeApp({projectId, apiKey: 'demo-key', authDomain: `${projectId}.firebaseapp.com`}, role);
     apps.push(app);
     const auth = getAuth(app);
@@ -27,9 +27,10 @@ before(async () => {
   }
   await env.withSecurityRulesDisabled(async context => {
     const db = context.firestore();
-    for (const [role, user] of Object.entries(users)) await setDoc(doc(db, 'users', user.uid), {role, active: role !== 'disabled'});
-    await setDoc(doc(db, 'products', 'rice'), {name:'Rice',category:'Seeds',unit:'bag',price:100,cost:60,stock:10,reorderLevel:2,active:true});
-    await setDoc(doc(db, 'catalog', 'rice'), {name:'Rice',category:'Seeds',unit:'bag',price:100,stock:10,reorderLevel:2,active:true});
+    for (const [role, user] of Object.entries(users)) await setDoc(doc(db, 'users', user.uid), {
+      role: role === 'otherCustomer' ? 'customer' : role === 'otherOwner' ? 'owner' : role, active: role !== 'disabled'});
+    await setDoc(doc(db, 'products', 'rice'), {name:'Rice',description:'Rice seeds supplied in bags for planting.',category:'Seeds',unit:'bag',price:100,cost:60,stock:10,reorderLevel:2,active:true});
+    await setDoc(doc(db, 'catalog', 'rice'), {name:'Rice',description:'Rice seeds supplied in bags for planting.',category:'Seeds',unit:'bag',price:100,stock:10,reorderLevel:2,active:true});
   });
 });
 after(async () => {
@@ -53,7 +54,7 @@ test('roles cannot read costs, write stock directly, or escalate themselves', as
   await assertFails(getDoc(doc(client('disabled'), 'catalog', 'rice')));
 });
 test('owner controls staff inventory access', async () => {
-  const product = {name:'Staff test',category:'Seeds',unit:'bag',price:100,cost:0,stock:0,reorderLevel:2,active:true};
+  const product = {name:'Staff test',description:'Seed bags used for the staff inventory test.',category:'Seeds',unit:'bag',price:100,cost:0,stock:0,reorderLevel:2,active:true};
   await assert.rejects(call('staff','saveProduct',{id:'staff-product',product}));
   await assertFails(getDocs(collection(client('staff'),'stock_movements')));
   await assertSucceeds(updateDoc(doc(client('owner'),'users',users.staff.uid),
@@ -98,13 +99,13 @@ test('payments, role restrictions, negative stock and adjustment audit are enfor
   assert.equal(product.data().stock, 13);
   const movements = await getDocs(collection(client('inventory'),'stock_movements'));
   assert.equal(movements.size, 2);
-  await call('cashier','checkout',{...payload,paymentVerified:true,paymentReference:'GCASH-123'});
+  await assert.rejects(call('cashier','checkout',{...payload,paymentVerified:true,paymentReference:'GCASH-123'}));
 });
 test('inventory product edits preserve hidden costs and stock; expenses accept dates', async () => {
-  await call('inventory','saveProduct',{id:'rice', product:{name:'Rice updated',category:'Seeds',unit:'bag',price:110,cost:1,stock:999,reorderLevel:2,active:true}});
+  await call('inventory','saveProduct',{id:'rice', product:{name:'Rice updated',description:'Rice seed bags with updated inventory details.',category:'Seeds',unit:'bag',price:110,cost:1,stock:999,reorderLevel:2,active:true}});
   const product = await getDoc(doc(client('owner'),'products','rice'));
   assert.equal(product.data().cost,60);
-  assert.equal(product.data().stock,12);
+  assert.equal(product.data().stock,13);
   const date = '2026-01-05T00:00:00.000Z';
   await call('inventory','addExpense',{description:'Delivery',category:'Delivery',amount:100,date},'dated-expense');
   const expense = await getDoc(doc(client('owner'),'expenses','dated-expense'));
@@ -122,10 +123,100 @@ test('concurrent checkouts cannot sell the same final unit twice', async () => {
   assert.equal((await getDoc(doc(client('owner'),'products','last-unit'))).data().stock,0);
 });
 
-test('a customer payment reference does not confirm an order', async () => {
+const testImage = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZXkAAAAASUVORK5CYII=';
+const settings = {enabled:true,imageBase64:testImage,accountName:'Account name',mobileNumber:'09171234567',businessName:'Integration farm',ownerName:'Verified owner'};
+async function createGcash(role = 'customer') {
+  return (await call(role,'createOrder',{items:[{productId:'rice',quantity:1,price:0.01}],
+    deliveryMode:'Pickup',paymentMethod:'GCash',customerName:'Test customer',total:0.01})).data.id;
+}
+test('owner QR setup validates images, account details, ownership and availability', async () => {
+  await assert.rejects(call('customer','saveGcashQr',settings));
+  await assert.rejects(call('owner','saveGcashQr',{...settings,imageBase64:'not-an-image'}));
+  await assert.rejects(call('owner','saveGcashQr',{...settings,mobileNumber:'123'}));
+  await assert.rejects(createGcash());
+  await call('owner','saveGcashQr',settings);
+  await assert.rejects(call('otherOwner','saveGcashQr',settings));
+});
+test('proof submission never confirms payment and is private', async () => {
+  const orderId = await createGcash();
+  await assert.rejects(call('cashier','confirmOrder',{orderId,paymentVerified:true}));
+  await assert.rejects(call('owner','confirmOrder',{orderId,paymentVerified:true}));
+  await assert.rejects(call('owner','advanceOrder',{orderId,nextStatus:'processing'}));
+  await assertFails(updateDoc(doc(client('customer'),'customer_orders',orderId),{paymentStatus:'paid'}));
+  await assert.rejects(call('otherCustomer','submitGcashPayment',{orderId,paymentReference:'1234567890123',imageBase64:testImage}));
+  await call('customer','submitGcashPayment',{orderId,paymentReference:'1234567890123',imageBase64:testImage},'proof-private');
+  const order = (await getDoc(doc(client('customer'),'customer_orders',orderId))).data();
+  const ownOrders = await assertSucceeds(getDocs(query(
+    collection(client('customer'),'customer_orders'),where('customerId','==',users.customer.uid))));
+  assert.ok(ownOrders.docs.some(document => document.id === orderId));
+  assert.ok(ownOrders.docs.every(document => document.data().customerId === users.customer.uid));
+  const otherOrders = await assertSucceeds(getDocs(query(
+    collection(client('otherCustomer'),'customer_orders'),where('customerId','==',users.otherCustomer.uid))));
+  assert.equal(otherOrders.size, 0);
+  await assertFails(getDocs(collection(client('customer'),'customer_orders')));
+  await assertFails(getDocs(query(collection(client('otherCustomer'),'customer_orders'),
+    where('customerId','==',users.customer.uid))));
+  assert.equal(order.paymentStatus,'pending_verification');
+  assert.equal(order.orderStatus,'awaiting_payment_verification');
+  assert.equal(order.total,110);
+  assert.equal('imageBase64' in order,false);
+  for (const role of ['cashier','staff','otherCustomer','otherOwner']) {
+    await assertFails(getDoc(doc(client(role),`customer_orders/${orderId}/payment_proofs/proof-private`)));
+    await assertFails(getDoc(doc(client(role),`customer_orders/${orderId}/payment_instructions/gcash`)));
+    await assert.rejects(call(role,'confirmGcashPayment',{orderId,proofId:'proof-private',paymentReceived:true}));
+  }
+  await assertSucceeds(getDoc(doc(client('owner'),`customer_orders/${orderId}/payment_proofs/proof-private`)));
+  await assertSucceeds(getDoc(doc(client('customer'),`customer_orders/${orderId}/payment_proofs/proof-private`)));
+  await assertFails(setDoc(doc(client('customer'),`customer_orders/${orderId}/payment_proofs/forged`),{imageBase64:testImage}));
+  await assert.rejects(call('owner','rejectGcashPayment',{orderId,proofId:'proof-private',reason:'  '}));
+  await call('owner','rejectGcashPayment',{orderId,proofId:'proof-private',reason:'Amount not received'});
+  assert.equal((await getDoc(doc(client('customer'),'customer_orders',orderId))).data().paymentStatus,'rejected');
+  await call('customer','submitGcashPayment',{orderId,paymentReference:'1234567890123',imageBase64:testImage},'resubmitted-proof');
+  await assert.rejects(call('owner','confirmGcashPayment',{orderId,proofId:'proof-private',paymentReceived:true}));
+  const otherId = await createGcash('otherCustomer');
+  await assert.rejects(call('otherCustomer','submitGcashPayment',{orderId:otherId,paymentReference:'1234-567890123',imageBase64:testImage}));
+});
+test('concurrent approvals create one shared immutable receipt and deduct stock once', async () => {
+  const orderId = await createGcash();
+  await call('customer','submitGcashPayment',{orderId,paymentReference:'2234567890123',imageBase64:testImage},'proof-approve');
+  const originalTotal = (await getDoc(doc(client('customer'),'customer_orders',orderId))).data().total;
+  await call('owner','saveGcashQr',{...settings,accountName:'New account',mobileNumber:'09179876543'});
+  const instructions = (await getDoc(doc(client('customer'),`customer_orders/${orderId}/payment_instructions/gcash`))).data();
+  assert.equal(instructions.mobileNumber,settings.mobileNumber);
+  const before = (await getDoc(doc(client('owner'),'products','rice'))).data();
+  await call('owner','saveProduct',{id:'rice',product:{...before,price:999}});
+  await assert.rejects(call('owner','confirmGcashPayment',{orderId,proofId:'proof-approve'}));
+  const responses = await Promise.all([call('owner','confirmGcashPayment',{orderId,proofId:'proof-approve',paymentReceived:true},'approval-a'),
+    call('owner','confirmGcashPayment',{orderId,proofId:'proof-approve',paymentReceived:true},'approval-b')]);
+  assert.equal(responses[0].data.id,responses[1].data.id);
+  const receiptId = responses[0].data.id;
+  const receipt = (await getDoc(doc(client('customer'),'receipts',receiptId))).data();
+  assert.equal(receipt.total,originalTotal);
+  assert.equal(receipt.verifiedBy,users.owner.uid);
+  assert.equal(receipt.verifiedByName,'Verified owner');
+  assert.equal(receipt.paymentStatus,'paid');
+  assert.equal('unitCost' in receipt.items[0],false);
+  assert.deepEqual(receipt,(await getDoc(doc(client('owner'),'receipts',receiptId))).data());
+  assert.equal((await getDoc(doc(client('owner'),'products','rice'))).data().stock,before.stock-1);
+  await assertFails(updateDoc(doc(client('owner'),'receipts',receiptId),{total:0}));
+  await assertFails(getDoc(doc(client('otherCustomer'),'receipts',receiptId)));
+  await call('owner','publish',{collection:'sales'});
+  assert.deepEqual(receipt,(await getDoc(doc(client('customer'),'receipts',receiptId))).data());
+  const notifications = await getDocs(collection(client('customer'),`users/${users.customer.uid}/notifications`));
+  const paid = notifications.docs.filter(d => d.data().orderId === orderId);
+  assert.equal(paid.length,1);
+  await assertFails(getDocs(collection(client('otherCustomer'),`users/${users.customer.uid}/notifications`)));
+  await call('customer','markNotificationRead',{notificationId:paid[0].id});
+  await assert.rejects(call('customer','submitGcashPayment',{orderId,paymentReference:'3234567890123',imageBase64:testImage}));
+  await assert.rejects(call('owner','advanceOrder',{orderId,nextStatus:'completed'}));
+  for (const nextStatus of ['processing','ready','completed']) await call('owner','advanceOrder',{orderId,nextStatus});
+  const final = (await getDoc(doc(client('customer'),'customer_orders',orderId))).data();
+  assert.equal(final.paymentStatus,'paid'); assert.equal(final.orderStatus,'completed');
+});
+test('cash orders retain their existing collection flow', async () => {
   const created = await call('customer','createOrder',{
     items:[{productId:'rice',quantity:1}], deliveryMode:'Pickup',
-    paymentMethod:'GCash', paymentReference:'UNVERIFIED-123'
+    paymentMethod:'Cash', customerName:'Cash customer'
   });
   const orderId = created.data.id;
   await assert.rejects(call('cashier','confirmOrder',{orderId}));
@@ -135,7 +226,7 @@ test('a customer payment reference does not confirm an order', async () => {
 });
 
 test('seeding is repeatable and backfill does not publish costs', async () => {
-  const payload = {products:[{id:'demo-test',name:'Sample',category:'Seeds',unit:'bag',price:100,cost:60,stock:3,reorderLevel:1}],expenses:[]};
+  const payload = {products:[{id:'demo-test',name:'Sample',description:'A seed bag used only in the emulator test.',category:'Seeds',unit:'bag',price:100,cost:60,stock:3,reorderLevel:1}],expenses:[]};
   assert.equal((await call('owner','seed',payload)).data.count,1);
   await call('owner','adjustStock',{id:'demo-test',delta:-1,reason:'Test deduction'});
   assert.equal((await call('owner','seed',payload)).data.count,0);

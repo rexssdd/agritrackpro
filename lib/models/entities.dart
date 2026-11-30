@@ -80,6 +80,15 @@ class Expense {
 }
 
 class CustomerOrder {
+  final String customerName,
+      businessOwnerId,
+      paymentStatus,
+      orderStatus,
+      proofId,
+      receiptId,
+      rejectionReason,
+      verifiedByName;
+  final DateTime submittedAt, verifiedAt;
   final String id,
       customerId,
       customerEmail,
@@ -93,7 +102,19 @@ class CustomerOrder {
   final DateTime createdAt;
   final List<dynamic> items;
   CustomerOrder(this.id, Map<String, dynamic> m)
-      : customerId = m['customerId'] ?? '',
+      : customerName = m['customerName'] ?? m['customerEmail'] ?? '',
+        businessOwnerId = m['businessOwnerId'] ?? '',
+        paymentStatus = m['paymentStatus'] ??
+            (m['status'] == 'confirmed' ? 'paid' : 'pending'),
+        orderStatus = m['orderStatus'] ??
+            (m['status'] == 'confirmed' ? 'completed' : 'pending_payment'),
+        proofId = m['proofId'] ?? '',
+        receiptId = m['receiptId'] ?? m['saleId'] ?? '',
+        rejectionReason = m['rejectionReason'] ?? '',
+        verifiedByName = m['verifiedByName'] ?? '',
+        submittedAt = date(m['submittedAt']),
+        verifiedAt = date(m['verifiedAt']),
+        customerId = m['customerId'] ?? '',
         customerEmail = m['customerEmail'] ?? '',
         address = m['address'] ?? '',
         deliveryMode = m['deliveryMode'] ?? '',

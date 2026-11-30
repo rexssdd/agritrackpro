@@ -93,6 +93,7 @@ void main() {
     await tester.pump(const Duration(seconds: 21));
     expect(
         find.textContaining('Your request is still pending'), findsOneWidget);
+    expect(find.textContaining('Firebase'), findsNothing);
     expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
         isNull);
     expect(auth.calls, 1);

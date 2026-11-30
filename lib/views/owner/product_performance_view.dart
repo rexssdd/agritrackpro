@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import '../../widgets/product_card.dart';
 import '../../models/product_performance_model.dart';
 import '../../services/report_service.dart';
 import '../../services/store_repository.dart';
 import '../../viewmodels/owner_viewmodel.dart';
 import '../../widgets/agri_ui.dart';
-import '../../widgets/common.dart';
+import '../../widgets/agri_page.dart';
+import '../../utils/formatters.dart';
 import '../../widgets/product_image_placeholder.dart';
 
 class ProductPerformanceView extends StatefulWidget {
@@ -69,37 +71,31 @@ class _ProductPerformanceViewState extends State<ProductPerformanceView> {
             )
           else if (report != null) ...[
             const SizedBox(height: 10),
-            LayoutBuilder(
-                builder: (context, constraints) => GridView.count(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 10,
-                      mainAxisSpacing: 10,
-                      childAspectRatio: constraints.maxWidth > 500 ? 2.4 : 1.3,
-                      children: [
-                        AgriMetricCard(
-                            title: 'Units sold',
-                            value: '${report.unitsSold}',
-                            icon: Icons.shopping_cart_outlined),
-                        AgriMetricCard(
-                            title: 'Sales revenue',
-                            value: peso(report.revenue),
-                            icon: Icons.payments_outlined,
-                            color: const Color(0xFF1963A5),
-                            background: const Color(0xFFEAF3FC)),
-                        AgriMetricCard(
-                            title: 'Products sold',
-                            value: '${report.sellingCount}',
-                            icon: Icons.trending_up_outlined),
-                        AgriMetricCard(
-                            title: 'No sales',
-                            value: '${report.unsoldCount}',
-                            icon: Icons.warning_amber_outlined,
-                            color: const Color(0xFFA56700),
-                            background: const Color(0xFFFFF6E5)),
-                      ],
-                    )),
+            AgriResponsiveGrid(
+              minItemWidth: 150,
+              children: [
+                AgriMetricCard(
+                    title: 'Units sold',
+                    value: '${report.unitsSold}',
+                    icon: Icons.shopping_cart_outlined),
+                AgriMetricCard(
+                    title: 'Sales revenue',
+                    value: peso(report.revenue),
+                    icon: Icons.payments_outlined,
+                    color: const Color(0xFF1963A5),
+                    background: const Color(0xFFEAF3FC)),
+                AgriMetricCard(
+                    title: 'Products sold',
+                    value: '${report.sellingCount}',
+                    icon: Icons.trending_up_outlined),
+                AgriMetricCard(
+                    title: 'No sales',
+                    value: '${report.unsoldCount}',
+                    icon: Icons.warning_amber_outlined,
+                    color: const Color(0xFFA56700),
+                    background: const Color(0xFFFFF6E5)),
+              ],
+            ),
             if (model.previousReport != null)
               Card(
                   child: Padding(
@@ -174,7 +170,7 @@ class _ProductPerformanceViewState extends State<ProductPerformanceView> {
       padding: const EdgeInsets.all(12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          ProductImagePlaceholder(size: 48, imageBase64: product.imageBase64),
+          ProductImagePlaceholder(size: 128, imageBase64: product.imageBase64),
           const SizedBox(width: 10),
           Expanded(
               child: Column(
@@ -196,6 +192,8 @@ class _ProductPerformanceViewState extends State<ProductPerformanceView> {
                         color: Color(0xFF087B2B),
                         fontWeight: FontWeight.bold))),
         ]),
+        const SizedBox(height: 10),
+        ProductDescription(description: product.description, compact: true),
         const SizedBox(height: 10),
         Row(children: [
           Expanded(

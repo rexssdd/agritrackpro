@@ -52,7 +52,20 @@ service cloud.firestore {
     match /customer_orders/{id} {
       allow read: if roleIn(['owner','cashier','staff']) || (roleIn(['customer']) && resource.data.customerId == request.auth.uid);
       allow write: if false;
+      function party() {
+        let order = get(/databases/$(database)/documents/customer_orders/$(id)).data;
+        return (roleIn(['customer']) && order.customerId == request.auth.uid)
+          || (owner() && order.businessOwnerId == request.auth.uid);
+      }
+      match /payment_instructions/{instruction} { allow read: if party(); allow write: if false; }
+      match /payment_proofs/{proof} { allow read: if party(); allow write: if false; }
     }
+    match /users/{userId}/notifications/{notificationId} {
+      allow read: if roleIn(['customer']) && userId == request.auth.uid;
+      allow write: if false;
+    }
+    match /order_financials/{id} { allow read, write: if false; }
+    match /gcash_references/{id} { allow read, write: if false; }
     match /store_settings/{id} {
       allow get: if roleIn(['owner','cashier','customer']);
       allow list: if false;

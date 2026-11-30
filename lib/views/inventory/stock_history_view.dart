@@ -2,7 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../models/entities.dart';
 import '../../services/store_repository.dart';
-import '../../widgets/common.dart';
+import '../../utils/formatters.dart';
+import '../../widgets/agri_page.dart';
 
 class StockHistoryView extends StatefulWidget {
   const StockHistoryView({super.key, required this.repo});
@@ -31,19 +32,22 @@ class _StockHistoryViewState extends State<StockHistoryView> {
                   .contains(search.toLowerCase()))
               .toList();
           return ListView(padding: const EdgeInsets.all(16), children: [
-            Text('Stock movement history',
-                style: Theme.of(context).textTheme.headlineSmall),
-            const Text(
-                'Latest 300 movements, including restocking, deductions, opening stock and sales.'),
+            const AgriPageHeader(
+                title: 'Stock movement history',
+                subtitle:
+                    'Latest 300 movements: restocking, deductions, opening stock, and sales.',
+                icon: Icons.history_outlined),
             TextField(
                 onChanged: (value) => setState(() => search = value),
                 decoration: const InputDecoration(
                     labelText: 'Search product or reason',
                     prefixIcon: Icon(Icons.search))),
             if (docs.isEmpty)
-              const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text('No stock movements found.')),
+              const AgriEmptyState(
+                  title: 'No stock movements found.',
+                  message:
+                      'Stock changes will appear here as products are updated.',
+                  icon: Icons.swap_vert),
             for (final doc in docs)
               Builder(builder: (context) {
                 final m = doc.data();

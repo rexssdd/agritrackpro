@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../app/theme.dart';
 import 'app_logo.dart';
+import 'agri_farm_background.dart';
 
 class AgriHero extends StatelessWidget {
   const AgriHero(
@@ -15,44 +16,41 @@ class AgriHero extends StatelessWidget {
   final bool compact;
 
   @override
-  Widget build(BuildContext context) => Container(
-        width: double.infinity,
-        padding: EdgeInsets.all(compact ? 20 : 24),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(26),
-          gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFF07532A), Color(0xFF00843B)]),
-        ),
-        child: Stack(children: [
-          Positioned(
-              right: -18,
-              top: -26,
-              child: Icon(icon,
-                  size: 128, color: Colors.white.withValues(alpha: .10))),
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              const AppLogo(size: 40),
-              const SizedBox(width: 10),
-              const Text('AGRITRACK PRO',
+  Widget build(BuildContext context) => AgriFarmBackground(
+        banner: true,
+        borderRadius: BorderRadius.circular(26),
+        child: Padding(
+          padding: EdgeInsets.all(compact ? 20 : 24),
+          child: Stack(children: [
+            Positioned(
+                right: -18,
+                top: -26,
+                child: Icon(icon,
+                    size: 96, color: Colors.white.withValues(alpha: .05))),
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                const AppLogo(size: 40),
+                const SizedBox(width: 10),
+                const Text('AGRITRACK PRO',
+                    style: TextStyle(
+                        color: Color(0xFFCBF2D2),
+                        letterSpacing: 1.5,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 11)),
+              ]),
+              SizedBox(height: compact ? 16 : 22),
+              Text(title,
                   style: TextStyle(
-                      color: Color(0xFFCBF2D2),
-                      letterSpacing: 1.5,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 11)),
+                      color: Colors.white,
+                      fontSize: compact ? 23 : 27,
+                      fontWeight: FontWeight.w800)),
+              const SizedBox(height: 5),
+              Text(subtitle,
+                  style:
+                      const TextStyle(color: Color(0xFFE3F5E7), fontSize: 14)),
             ]),
-            SizedBox(height: compact ? 16 : 22),
-            Text(title,
-                style: TextStyle(
-                    color: Colors.white,
-                    fontSize: compact ? 23 : 27,
-                    fontWeight: FontWeight.w800)),
-            const SizedBox(height: 5),
-            Text(subtitle,
-                style: const TextStyle(color: Color(0xFFE3F5E7), fontSize: 14)),
           ]),
-        ]),
+        ),
       );
 }
 

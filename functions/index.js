@@ -2,6 +2,7 @@ const {initializeApp} = require('firebase-admin/app');
 const {getFirestore, FieldValue, Timestamp} = require('firebase-admin/firestore');
 const {onCall, HttpsError} = require('firebase-functions/v2/https');
 const v = require('./validation');
+const payments = require('./manual_payments');
 initializeApp();
 const db = getFirestore();
 const now = () => FieldValue.serverTimestamp();
@@ -29,9 +30,14 @@ exports.storeOperation = onCall({region: 'us-central1', timeoutSeconds: 120}, as
         addExpense: ['owner', 'inventory'],
         seed: ['owner'],
         publish: ['owner'],
-      createOrder: ['customer'],
-      saveGcashQr: ['owner'],
-      confirmOrder: ['owner', 'cashier', 'staff'],
+        createOrder: ['customer'],
+        saveGcashQr: ['owner'],
+        confirmOrder: ['owner', 'cashier', 'staff'],
+        submitGcashPayment: ['customer'],
+        confirmGcashPayment: ['owner'],
+        rejectGcashPayment: ['owner'],
+        advanceOrder: ['owner'],
+        markNotificationRead: ['customer'],
       };
       if (!can(role, allowed[input.action] ?? []) &&
           !(inventoryAccess && ['saveProduct', 'adjustStock'].includes(input.action))) {
@@ -40,12 +46,8 @@ exports.storeOperation = onCall({region: 'us-central1', timeoutSeconds: 120}, as
       const prior = await tx.get(operationRef);
       if (prior.exists) return prior.data().result;
       let result = {};
-      if (input.action === 'saveGcashQr') {
-        const imageBase64 = v.image(input.imageBase64 ?? '');
-        tx.set(db.collection('store_settings').doc('gcash'), {
-          imageBase64, updatedAt: now(), updatedBy: uid
-        });
-        result = {saved: true};
+      if (payments.actions.includes(input.action)) {
+        result = await payments.execute({tx, db, uid, input, profile: profile.data(), requestId, now});
       } else if (input.action === 'confirmOrder') {
         v.requireValue(input.paymentVerified === true,
             'Confirm payment receipt before completing an order');
@@ -53,12 +55,12 @@ exports.storeOperation = onCall({region: 'us-central1', timeoutSeconds: 120}, as
         const orderRef = db.collection('customer_orders').doc(orderId);
         const orderDoc = await tx.get(orderRef);
         const order = orderDoc.data();
+        v.requireValue(order?.paymentMethod !== 'GCash', 'GCash orders require owner verification of submitted payment evidence');
         v.requireValue(orderDoc.exists && order.status === 'pending', 'Order is no longer pending');
         const lines = order.items.map(item => ({productId: v.id(item.productId), quantity: item.quantity}));
         const refs = lines.map(l => db.collection('products').doc(l.productId));
         const docs = await tx.getAll(...refs);
         const sale = v.saleLines(lines, docs.map(d => d.data()));
-        if (order.paymentMethod === 'GCash') v.requireValue(v.text(order.paymentReference ?? '', 100).length > 0, 'GCash payment reference is required');
         const saleId = `${orderId}_sale`;
         const record = {...sale, amountPaid: sale.total, change: 0, method: order.paymentMethod,
           paymentReference: order.paymentReference ?? '', paymentVerified: true,
@@ -73,26 +75,8 @@ exports.storeOperation = onCall({region: 'us-central1', timeoutSeconds: 120}, as
           tx.create(db.collection('stock_movements').doc(), {productId: doc.id, productName: doc.data().name,
             delta: -lines[i].quantity, before: doc.data().stock, after: stock, reason: 'Customer preorder', saleId, userId: uid, createdAt: now()});
         });
-        tx.update(orderRef, {status: 'confirmed', saleId, confirmedBy: uid, confirmedAt: now(), updatedAt: now()});
+        tx.update(orderRef, {status: 'confirmed', paymentStatus: 'paid', orderStatus: 'completed', saleId, receiptId: saleId, confirmedBy: uid, confirmedAt: now(), updatedAt: now()});
         result = {id: saleId};
-      } else if (input.action === 'createOrder') {
-        const lines = input.items;
-        v.requireValue(Array.isArray(lines) && lines.length > 0 && lines.length <= 100, 'Invalid cart');
-        const refs = lines.map(l => db.collection('products').doc(v.id(l.productId)));
-        const docs = await tx.getAll(...refs);
-        const order = v.saleLines(lines, docs.map(d => d.data()));
-        const deliveryMode = v.text(input.deliveryMode, 40);
-        const paymentMethod = v.text(input.paymentMethod, 20);
-        v.requireValue(['Pickup', 'Cash on delivery'].includes(deliveryMode), 'Invalid delivery mode');
-        v.requireValue(['Cash', 'GCash'].includes(paymentMethod), 'Invalid payment method');
-        const paymentReference = v.text(input.paymentReference ?? '', 100);
-        v.requireValue(paymentMethod === 'Cash' || paymentReference.length > 0, 'Enter the GCash reference');
-        const orderId = `${uid}_${requestId}`;
-        tx.create(db.collection('customer_orders').doc(orderId), {
-          customerId: uid, customerEmail: v.text(input.customerEmail ?? '', 160), address: v.text(input.address ?? '', 500), items: order.items.map(({unitCost, ...item}) => item), total: order.total,
-          deliveryMode, paymentMethod, paymentReference, status: 'pending', createdAt: now(), updatedAt: now()
-        });
-        result = {id: orderId};
       } else if (input.action === 'checkout') {
         const lines = input.items;
         v.requireValue(Array.isArray(lines) && lines.length > 0 && lines.length <= 100, 'Invalid cart');
@@ -101,6 +85,7 @@ exports.storeOperation = onCall({region: 'us-central1', timeoutSeconds: 120}, as
         v.requireValue(docs.every(d => d.data()?.costConfirmed !== false), 'The owner must confirm purchase costs before selling these products');
         const sale = v.saleLines(lines, docs.map(d => d.data()));
         v.requireValue(['Cash', 'GCash', 'Bank transfer'].includes(input.method), 'Invalid payment method');
+        v.requireValue(input.method !== 'GCash', 'GCash payments must use a customer order with uploaded proof and owner verification');
         const paymentReference = v.text(input.paymentReference ?? '', 100);
         v.requireValue(input.method === 'Cash' || (input.paymentVerified === true && paymentReference.length > 0), 'Verify payment and enter its reference');
         const paid = v.money(input.amountPaid);
@@ -183,6 +168,7 @@ exports.storeOperation = onCall({region: 'us-central1', timeoutSeconds: 120}, as
         const snapshot = await tx.get(query);
         for (const doc of snapshot.docs) {
           const data = doc.data();
+          if (collection === 'sales' && data.paymentReceipt === true) continue;
           if (collection === 'products') tx.set(db.collection('catalog').doc(doc.id), v.catalog(data));
           else {
             const {cost, items, ...receipt} = data;

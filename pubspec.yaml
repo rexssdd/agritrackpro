@@ -25,4 +25,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/images/agritrack_logo.svg
+    - assets/images/agritrack_icon.png
+    - assets/images/agritrack_logo.png
+    - assets/fonts/Roboto-Regular.ttf
+    - assets/fonts/Roboto-Bold.ttf

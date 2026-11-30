@@ -1,16 +1,21 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
+import '../app/app_assets.dart';
 
-/// Replace assets/images/agritrack_logo.svg to change the application branding.
+/// Uses the supplied icon in compact spaces and the full logo on receipts.
 class AppLogo extends StatelessWidget {
-  const AppLogo({super.key, this.size = 84});
+  const AppLogo({super.key, this.size = 84, this.wordmark = false});
   final double size;
+  final bool wordmark;
 
   @override
-  Widget build(BuildContext context) => SvgPicture.asset(
-        'assets/images/agritrack_logo.svg',
+  Widget build(BuildContext context) => Container(
         width: size,
         height: size,
-        semanticsLabel: 'AgriTrack Pro logo',
+        padding: EdgeInsets.all(wordmark ? 0 : size * .06),
+        decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(size * .2)),
+        child: Image.asset(wordmark ? AppAssets.logo : AppAssets.icon,
+            fit: BoxFit.contain, semanticLabel: 'AgriTrack Pro logo'),
       );
 }

@@ -1,0 +1,13 @@
+{
+  "indexes": [
+    {"collectionGroup":"customer_orders","queryScope":"COLLECTION","fields":[
+      {"fieldPath":"customerId","order":"ASCENDING"},
+      {"fieldPath":"createdAt","order":"DESCENDING"}
+    ]}
+  ],
+  "fieldOverrides": [
+    {"collectionGroup":"payment_proofs","fieldPath":"imageBase64","indexes":[]},
+    {"collectionGroup":"payment_instructions","fieldPath":"imageBase64","indexes":[]},
+    {"collectionGroup":"store_settings","fieldPath":"imageBase64","indexes":[]}
+  ]
+}

@@ -47,10 +47,11 @@ void main() {
     await tester
         .pumpWidget(MaterialApp(home: Scaffold(body: SalesView(repo: repo))));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byIcon(Icons.add_circle).first);
+    await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.add_circle).first);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-        find.text('Complete sale'), 200,
+    await tester.scrollUntilVisible(find.text('Complete sale'), 200,
         scrollable: find.byType(Scrollable).first);
     await tester.ensureVisible(find.text('Complete sale'));
     await tester.pumpAndSettle();

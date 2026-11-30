@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import '../widgets/confirm_dialog.dart';
-import '../services/store_repository.dart';
-import '../models/store_role.dart';
+import '../../widgets/confirm_dialog.dart';
+import '../../services/store_repository.dart';
+import '../../models/store_role.dart';
 import 'role_workspace.dart';
-import 'owner/owner_console.dart';
+import '../owner/owner_console.dart';
 
 class ShellView extends StatefulWidget {
   const ShellView({super.key});
@@ -24,10 +24,10 @@ class _ShellViewState extends State<ShellView> {
           final error = s.error;
           final message = error is FirebaseException &&
                   error.code == 'permission-denied'
-              ? 'You are signed in, but store access could not be loaded. Ask the owner to deploy the latest Firestore rules and check your account ID.'
+              ? 'Your account access could not be loaded. Please try again or contact the store owner.'
               : error is TimeoutException
-                  ? 'You are signed in, but Firebase took too long to load your profile. Check your internet connection and tap Retry.'
-                  : 'You are signed in, but your staff profile could not be loaded. Check your connection and tap Retry.';
+                  ? 'Your profile is taking longer to load. Check your connection and tap Retry.'
+                  : 'Your profile could not be loaded. Check your connection and tap Retry.';
           return Scaffold(
               appBar: AppBar(title: const Text('Unable to load access')),
               body: Center(

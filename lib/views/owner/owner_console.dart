@@ -12,7 +12,9 @@ import '../inventory/stock_history_view.dart';
 import '../cashier/receipts_view.dart';
 import 'gcash_settings_view.dart';
 import '../../widgets/confirm_dialog.dart';
+import '../../widgets/feedback.dart';
 import '../../app/theme.dart';
+import '../orders/orders_view.dart';
 
 /// Only mounted after the live profile confirms an active owner role.
 class OwnerConsole extends StatefulWidget {
@@ -60,8 +62,7 @@ class _OwnerConsoleState extends State<OwnerConsole> {
       }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Publishing failed: $error')));
+        errorMessage(context, error);
       }
     } finally {
       if (mounted) setState(() => publishing = false);
@@ -95,8 +96,7 @@ class _OwnerConsoleState extends State<OwnerConsole> {
       }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Seeding failed: $error')));
+        errorMessage(context, error);
       }
     } finally {
       if (mounted) setState(() => seeding = false);
@@ -113,7 +113,10 @@ class _OwnerConsoleState extends State<OwnerConsole> {
     'Stock history',
     'Receipts',
     'GCash QR',
-    'Market trends'
+    'Market trends',
+    'Orders',
+    'Verify payments',
+    'Transactions',
   ];
   static const icons = [
     Icons.dashboard_outlined,
@@ -125,7 +128,10 @@ class _OwnerConsoleState extends State<OwnerConsole> {
     Icons.history,
     Icons.receipt_long,
     Icons.qr_code_2,
-    Icons.stacked_bar_chart_outlined
+    Icons.stacked_bar_chart_outlined,
+    Icons.local_shipping_outlined,
+    Icons.fact_check_outlined,
+    Icons.manage_search_outlined,
   ];
   Widget _page(int index) => switch (index) {
         0 => DashboardView(repo: widget.repo, onOpen: _select),
@@ -134,11 +140,19 @@ class _OwnerConsoleState extends State<OwnerConsole> {
         3 => AccountsView(repo: widget.repo),
         4 => ReportsView(
             repo: widget.repo, onProductPerformance: () => _select(9)),
-        5 => ExpensesView(repo: widget.repo, isOwner: true),
+        5 => ExpensesView(repo: widget.repo, canRecord: true),
         6 => StockHistoryView(repo: widget.repo),
         7 => ReceiptsView(repo: widget.repo),
         8 => GcashSettingsView(repo: widget.repo),
-        _ => ProductPerformanceView(repo: widget.repo),
+        9 => ProductPerformanceView(repo: widget.repo),
+        11 => OrdersView(
+            repo: widget.repo,
+            customer: false,
+            owner: true,
+            verificationOnly: true),
+        12 => OrdersView(
+            repo: widget.repo, customer: false, owner: true, history: true),
+        _ => OrdersView(repo: widget.repo, customer: false, owner: true),
       };
 
   Widget _navigationTile(int index, {bool closeDrawer = false}) => ListTile(
@@ -184,14 +198,14 @@ class _OwnerConsoleState extends State<OwnerConsole> {
                     fontWeight: FontWeight.w700,
                     color: Colors.black54)),
           ),
-          for (final index in [5, 6, 7, 8, 9])
+          for (final index in [5, 6, 7, 8, 9, 10, 11, 12])
             _navigationTile(index, closeDrawer: closeDrawer),
         ],
       );
 
   int get _bottomIndex => switch (selected) {
         0 => 0,
-        2 || 7 => 1,
+        2 || 7 || 10 || 11 || 12 => 1,
         1 || 6 => 2,
         4 || 5 || 9 => 3,
         3 || 8 => 4,
@@ -258,7 +272,7 @@ class _OwnerConsoleState extends State<OwnerConsole> {
         if (wide)
           SizedBox(
               width: 250,
-              child: ColoredBox(
+              child: Material(
                   color: Colors.white,
                   child: SafeArea(child: _navigationList()))),
         Expanded(
@@ -267,6 +281,7 @@ class _OwnerConsoleState extends State<OwnerConsole> {
           constraints: const BoxConstraints(maxWidth: 1280),
           child: SizedBox.expand(
               child: IndexedStack(
+            key: ObjectKey(widget.repo),
             index: selected,
             children: [
               for (var i = 0; i < labels.length; i++)

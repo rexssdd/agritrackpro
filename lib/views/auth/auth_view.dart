@@ -7,6 +7,7 @@ import '../customer/guest_catalog_view.dart';
 import '../../widgets/app_logo.dart';
 import '../../services/store_repository.dart';
 import '../../app/theme.dart';
+import '../../widgets/agri_farm_background.dart';
 
 class AuthView extends StatefulWidget {
   const AuthView({super.key, this.auth});
@@ -41,7 +42,7 @@ class _AuthViewState extends State<AuthView> {
     slowRequestTimer = Timer(const Duration(seconds: 20), () {
       if (mounted) {
         setState(() => statusMessage =
-            'Firebase is taking longer than expected. Check your internet connection. Your request is still pending; please wait before trying again.');
+            'This is taking longer than expected. Please check your connection. Your request is still pending; wait a moment before trying again.');
       }
     });
   }
@@ -185,9 +186,9 @@ class _AuthViewState extends State<AuthView> {
               GoogleSignInExceptionCode.canceled =>
                 'Google sign-in was canceled. You can try again.',
               GoogleSignInExceptionCode.clientConfigurationError =>
-                'Google sign-in is not configured for this Android app. Add the Android SHA-1 and OAuth client in Firebase, then download google-services.json again.',
+                'Google sign-in is currently unavailable. Please try another sign-in method or contact the store owner.',
               _ =>
-                'Google sign-in is unavailable. Check the Firebase Google provider and Android OAuth configuration.',
+                'Unable to sign in with Google. Please try again or use another sign-in method.',
             });
       }
     } on FirebaseAuthException catch (e) {
@@ -205,7 +206,7 @@ class _AuthViewState extends State<AuthView> {
               'google-account-link-required' => e.message ??
                   'Enter the existing account password, then try Google sign-in again to link both methods.',
               'credential-already-in-use' =>
-                'This Google account is already linked to another Firebase account.',
+                'This Google account is already linked to another account.',
               'provider-already-linked' =>
                 'Google sign-in is already linked to this account.',
               _ =>
@@ -265,7 +266,6 @@ class _AuthViewState extends State<AuthView> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-      backgroundColor: Colors.white,
       body: SafeArea(
           child: Center(
               child: SingleChildScrollView(
@@ -275,40 +275,38 @@ class _AuthViewState extends State<AuthView> {
                       child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(
-                                  vertical: 28, horizontal: 20),
-                              decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(28),
-                                  gradient: const LinearGradient(
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                      colors: [
-                                        Color(0xFFF0F9EC),
-                                        Color(0xFFD8EFDA)
-                                      ])),
-                              child: Column(children: [
-                                const AppLogo(size: 90),
-                                const SizedBox(height: 10),
-                                const Text('AgriTrack Pro',
-                                    style: TextStyle(
-                                        fontSize: 29,
-                                        fontWeight: FontWeight.w900,
-                                        color: AgriTheme.darkGreen)),
-                                const SizedBox(height: 3),
-                                const Text('Agri Supply Management System',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                        fontSize: 14, color: AgriTheme.ink)),
-                                const SizedBox(height: 5),
-                                const Text(
-                                    'Sales  •  Inventory  •  Payments  •  Profit',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                        fontSize: 12,
-                                        color: Color(0xFF56735D))),
-                              ]),
+                            AgriFarmBackground(
+                              banner: true,
+                              borderRadius: BorderRadius.circular(28),
+                              child: SizedBox(
+                                width: double.infinity,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      vertical: 28, horizontal: 20),
+                                  child: Column(children: [
+                                    const AppLogo(size: 90),
+                                    const SizedBox(height: 10),
+                                    const Text('AgriTrack Pro',
+                                        style: TextStyle(
+                                            fontSize: 29,
+                                            fontWeight: FontWeight.w900,
+                                            color: Colors.white)),
+                                    const SizedBox(height: 3),
+                                    const Text('Agri Supply Management System',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                            fontSize: 14,
+                                            color: Color(0xFFE8F3DE))),
+                                    const SizedBox(height: 5),
+                                    const Text(
+                                        'Sales  •  Inventory  •  Payments  •  Profit',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            color: Color(0xFFD1E7C5))),
+                                  ]),
+                                ),
+                              ),
                             ),
                             const SizedBox(height: 28),
                             Text(

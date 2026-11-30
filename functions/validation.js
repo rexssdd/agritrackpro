@@ -21,10 +21,12 @@ function quantity(value, positive = false) {
 function product(input) {
   const name = text(input.name, 120);
   requireValue(name.length > 0, 'Enter a product name');
+  const description = text(input.description ?? '', 2000);
+  requireValue(description.length > 0 || input.active === false, 'Enter a product description');
   const imageBase64 = input.imageBase64 ?? '';
   requireValue(typeof imageBase64 === 'string' && imageBase64.length <= 163840 && /^[A-Za-z0-9+/=]*$/.test(imageBase64), 'Invalid product image');
   return {name, category: text(input.category, 80), unit: text(input.unit, 30),
-    description: text(input.description ?? '', 2000), imageBase64,
+    description, imageBase64,
     price: money(input.price), cost: money(input.cost ?? 0),
     stock: quantity(input.stock), reorderLevel: quantity(input.reorderLevel), active: input.active !== false};
 }
@@ -50,6 +52,8 @@ function saleLines(lines, products) {
     const subtotal = Math.round(price * 100) * count;
     totalCents += subtotal;
     costCents += Math.round(unitCost * 100) * count;
+    requireValue(Number.isSafeInteger(totalCents) && Number.isSafeInteger(costCents) && totalCents <= 1e11,
+      'Order amount exceeds the supported limit');
     return {productId, name: p.name, unit: p.unit, quantity: count, price, unitCost, subtotal: subtotal / 100};
   });
   return {items, total: totalCents / 100, cost: costCents / 100};

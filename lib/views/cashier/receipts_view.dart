@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import '../../models/entities.dart';
 import '../../services/store_repository.dart';
-import '../../widgets/common.dart';
+import '../../utils/formatters.dart';
+import '../../widgets/agri_page.dart';
+import '../../widgets/agri_ui.dart';
+import '../../widgets/app_logo.dart';
 
 void showReceipt(BuildContext context, Sale sale) {
   showDialog<void>(
@@ -16,6 +19,7 @@ void showReceipt(BuildContext context, Sale sale) {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    const Center(child: AppLogo(size: 140, wordmark: true)),
                     Text('AgriTrack Pro • Agri Supply',
                         style: Theme.of(context).textTheme.titleMedium),
                     Text('Receipt: ${sale.id}'),
@@ -66,7 +70,8 @@ class _ReceiptsViewState extends State<ReceiptsView> {
         stream: receipts,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return const Center(child: Text('Unable to load receipts.'));
+            return const Center(
+                child: Text('Unable to load receipts. Please try again.'));
           }
           if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
@@ -81,22 +86,35 @@ class _ReceiptsViewState extends State<ReceiptsView> {
               .where((s) => !s.createdAt.isBefore(today))
               .toList();
           return ListView(padding: const EdgeInsets.all(16), children: [
-            Text(widget.repo.role == 'owner' ? 'Store receipts' : 'My receipts',
-                style: Theme.of(context).textTheme.headlineSmall),
-            Text(
-                '${daily.length} sales today • ${peso(daily.fold<double>(0, (sum, s) => sum + s.total))} collected'),
-            for (final method in ['Cash', 'GCash', 'Bank transfer'])
-              Text(
-                  '$method: ${peso(daily.where((s) => s.method == method).fold<double>(0, (sum, s) => sum + s.total))}'),
+            AgriPageHeader(
+                title: widget.repo.role == 'owner'
+                    ? 'Store receipts'
+                    : 'My receipts',
+                subtitle:
+                    '${daily.length} sales today. Select a transaction to see its receipt.',
+                icon: Icons.receipt_long_outlined),
+            AgriResponsiveGrid(itemHeight: 148, minItemWidth: 150, children: [
+              for (final method in ['Cash', 'GCash', 'Bank transfer'])
+                AgriMetricCard(
+                    title: '$method today',
+                    value: peso(daily
+                        .where((s) => s.method == method)
+                        .fold<double>(0, (sum, s) => sum + s.total)),
+                    icon: method == 'Cash'
+                        ? Icons.payments_outlined
+                        : Icons.account_balance_outlined),
+            ]),
+            const SizedBox(height: 16),
             TextField(
                 onChanged: (value) => setState(() => search = value),
                 decoration: const InputDecoration(
                     labelText: 'Search receipt, customer or payment method',
                     prefixIcon: Icon(Icons.search))),
             if (items.isEmpty)
-              const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text('No receipts found.')),
+              const AgriEmptyState(
+                  title: 'No receipts found.',
+                  message:
+                      'Try another search or complete a sale to create a receipt.'),
             for (final sale in items)
               Card(
                   child: ListTile(

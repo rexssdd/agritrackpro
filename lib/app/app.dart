@@ -2,8 +2,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../views/auth/auth_view.dart';
-import '../views/shell_view.dart';
+import '../views/workspace/shell_view.dart';
 import 'theme.dart';
+import '../widgets/agri_farm_background.dart';
 
 class AgriApp extends StatelessWidget {
   const AgriApp({super.key});
@@ -13,6 +14,7 @@ class AgriApp extends StatelessWidget {
         title: 'AgriTrack Pro',
         debugShowCheckedModeBanner: false,
         theme: AgriTheme.light,
+        builder: AgriFarmBackground.appBuilder,
         home: StreamBuilder<User?>(
           stream: FirebaseAuth.instance.authStateChanges(),
           builder: (context, snapshot) {

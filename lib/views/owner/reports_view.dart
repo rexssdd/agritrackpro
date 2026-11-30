@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../models/entities.dart';
 import '../../services/store_repository.dart';
-import '../../widgets/common.dart';
+import '../../utils/formatters.dart';
+import '../../widgets/agri_page.dart';
+import '../../widgets/agri_ui.dart';
 
 class ReportsView extends StatefulWidget {
   final StoreRepository repo;
@@ -13,6 +15,26 @@ class ReportsView extends StatefulWidget {
 
 class _ReportsViewState extends State<ReportsView> {
   String period = 'This month';
+  late Stream<List<Sale>> _sales;
+  late Stream<List<Expense>> _expenses;
+
+  @override
+  void initState() {
+    super.initState();
+    _connect();
+  }
+
+  @override
+  void didUpdateWidget(covariant ReportsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.repo != widget.repo) _connect();
+  }
+
+  void _connect() {
+    _sales = widget.repo.watchSalesForPeriod(start, end);
+    _expenses = widget.repo.watchExpensesForPeriod(start, end);
+  }
+
   DateTime get start {
     final now = DateTime.now();
     return switch (period) {
@@ -45,9 +67,9 @@ class _ReportsViewState extends State<ReportsView> {
 
   @override
   Widget build(BuildContext context) => StreamBuilder<List<Sale>>(
-      stream: widget.repo.watchSalesForPeriod(start, end),
+      stream: _sales,
       builder: (context, s) => StreamBuilder<List<Expense>>(
-          stream: widget.repo.watchExpensesForPeriod(start, end),
+          stream: _expenses,
           builder: (context, e) {
             if (s.hasError || e.hasError) {
               return const Center(
@@ -64,11 +86,11 @@ class _ReportsViewState extends State<ReportsView> {
                 spend = expenses.fold<double>(0, (a, b) => a + b.amount),
                 profit = revenue - cogs - spend;
             return ListView(padding: const EdgeInsets.all(16), children: [
-              Text('Sales & profit',
-                  style: Theme.of(context)
-                      .textTheme
-                      .headlineSmall
-                      ?.copyWith(fontWeight: FontWeight.bold)),
+              const AgriPageHeader(
+                  title: 'Sales & profit',
+                  subtitle:
+                      'Understand revenue, costs, and your store earnings.',
+                  icon: Icons.bar_chart_outlined),
               if (widget.onProductPerformance != null)
                 Align(
                   alignment: Alignment.centerLeft,
@@ -85,35 +107,36 @@ class _ReportsViewState extends State<ReportsView> {
                   items: ['Today', 'This month', 'This year']
                       .map((x) => DropdownMenuItem(value: x, child: Text(x)))
                       .toList(),
-                  onChanged: (x) => setState(() => period = x!)),
+                  onChanged: (x) {
+                    if (x == null || x == period) return;
+                    setState(() {
+                      period = x;
+                      _connect();
+                    });
+                  }),
               const SizedBox(height: 14),
-              GridView.count(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  crossAxisCount: 2,
-                  childAspectRatio: 1.45,
-                  children: [
-                    MetricTile(
-                        title: 'Revenue',
-                        value: peso(revenue),
-                        icon: Icons.payments),
-                    MetricTile(
-                        title: 'Cost of goods',
-                        value: peso(cogs),
-                        icon: Icons.shopping_bag),
-                    MetricTile(
-                        title: 'Expenses',
-                        value: peso(spend),
-                        icon: Icons.receipt_long),
-                    MetricTile(
-                        title: 'Gross profit',
-                        value: peso(revenue - cogs),
-                        icon: Icons.trending_up),
-                    MetricTile(
-                        title: 'Estimated net profit',
-                        value: peso(profit),
-                        icon: Icons.savings)
-                  ]),
+              AgriResponsiveGrid(minItemWidth: 150, children: [
+                AgriMetricCard(
+                    title: 'Revenue',
+                    value: peso(revenue),
+                    icon: Icons.payments),
+                AgriMetricCard(
+                    title: 'Cost of goods',
+                    value: peso(cogs),
+                    icon: Icons.shopping_bag),
+                AgriMetricCard(
+                    title: 'Expenses',
+                    value: peso(spend),
+                    icon: Icons.receipt_long),
+                AgriMetricCard(
+                    title: 'Gross profit',
+                    value: peso(revenue - cogs),
+                    icon: Icons.trending_up),
+                AgriMetricCard(
+                    title: 'Estimated net profit',
+                    value: peso(profit),
+                    icon: Icons.savings)
+              ]),
               const SizedBox(height: 18),
               Card(
                   child: Padding(

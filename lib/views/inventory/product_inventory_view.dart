@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import '../../models/entities.dart';
 import '../../services/store_repository.dart';
-import '../../widgets/common.dart';
+import '../../widgets/feedback.dart';
 import '../../widgets/product_form_dialog.dart';
-import '../../widgets/product_image_placeholder.dart';
+import '../../widgets/product_card.dart';
 import '../../widgets/agri_ui.dart';
-import '../../app/theme.dart';
+import '../../widgets/agri_page.dart';
 
 class InventoryView extends StatefulWidget {
   final StoreRepository repo;
@@ -23,6 +23,7 @@ class InventoryView extends StatefulWidget {
 }
 
 class _InventoryViewState extends State<InventoryView> {
+  late final _products = widget.repo.watchProducts();
   String search = '';
   String stockFilter = 'All';
   Future<void> edit(Product? old) async {
@@ -131,9 +132,12 @@ class _InventoryViewState extends State<InventoryView> {
 
   @override
   Widget build(BuildContext context) => StreamBuilder<List<Product>>(
-      stream: widget.repo.watchProducts(),
+      stream: _products,
       builder: (context, s) {
-        if (s.hasError) return Center(child: Text('${s.error}'));
+        if (s.hasError) {
+          return const Center(
+              child: Text('Unable to load inventory. Please try again.'));
+        }
         if (!s.hasData) return const Center(child: CircularProgressIndicator());
         final products = s.data!
             .where((p) =>
@@ -149,23 +153,16 @@ class _InventoryViewState extends State<InventoryView> {
             .toList();
         return Scaffold(
             body: ListView(padding: const EdgeInsets.all(16), children: [
-          Row(children: [
-            Expanded(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                  Text('Inventory',
-                      style: Theme.of(context).textTheme.headlineSmall),
-                  Text('Products and stock levels',
-                      style: Theme.of(context).textTheme.bodySmall),
-                ])),
-            if (widget.isOwner || widget.canEditProducts)
-              FilledButton.icon(
-                  onPressed: () => edit(null),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add product')),
-          ]),
-          const SizedBox(height: 12),
+          AgriPageHeader(
+              title: 'Inventory',
+              subtitle: 'Products and stock levels',
+              icon: Icons.inventory_2_outlined,
+              action: widget.isOwner || widget.canEditProducts
+                  ? FilledButton.icon(
+                      onPressed: () => edit(null),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add product'))
+                  : null),
           TextField(
               onChanged: (v) => setState(() => search = v),
               decoration: const InputDecoration(
@@ -187,55 +184,48 @@ class _InventoryViewState extends State<InventoryView> {
                 ],
               ])),
           AgriSectionTitle(stockFilter == 'All' ? 'All products' : stockFilter),
-          ...products.map((p) => Card(
-              child: Padding(
-                  padding: const EdgeInsets.all(6),
-                  child: ListTile(
-                      leading: ProductImagePlaceholder(
-                          size: 52, imageBase64: p.imageBase64),
-                      title: Text(p.name,
-                          style: const TextStyle(fontWeight: FontWeight.w700)),
-                      tileColor: p.stock <= p.reorderLevel
-                          ? Colors.orange.withValues(alpha: 0.08)
-                          : null,
-                      subtitle: Text(
-                          '${p.category}  •  ${peso(p.price)} / ${p.unit}\n${p.stock == 0 ? 'Out of stock' : p.stock <= p.reorderLevel ? 'Low stock' : 'In stock'}: ${p.stock} ${p.unit}  •  Reorder at ${p.reorderLevel}',
-                          style: TextStyle(
-                              color: p.stock <= p.reorderLevel
-                                  ? const Color(0xFFA66000)
-                                  : AgriTheme.ink)),
-                      isThreeLine: true,
-                      trailing: widget.isOwner ||
-                              widget.canEditProducts ||
-                              widget.canAdjustStock
-                          ? PopupMenuButton<String>(
-                              onSelected: (v) {
-                                if (v == 'edit') edit(p);
-                                if (v == 'adjust') adjust(p);
-                                if (v == 'archive') archive(p);
-                              },
-                              itemBuilder: (ctx) => [
-                                    if (widget.isOwner ||
-                                        widget.canEditProducts)
-                                      const PopupMenuItem(
-                                          value: 'edit',
-                                          child: Text('Edit product')),
-                                    if (widget.canAdjustStock)
-                                      const PopupMenuItem(
-                                          value: 'adjust',
-                                          child: Text('Adjust stock')),
-                                    if (widget.isOwner ||
-                                        widget.canEditProducts)
-                                      const PopupMenuItem(
-                                          value: 'archive',
-                                          child: Text('Archive product')),
-                                  ])
-                          : const Icon(Icons.chevron_right))))),
+          ProductGrid(
+              itemCount: products.length,
+              itemBuilder: (context, index) {
+                final p = products[index];
+                return ProductCard(
+                    key: ValueKey(p.id),
+                    product: p,
+                    note: 'Reorder at ${p.reorderLevel} ${p.unit}',
+                    footer: OutlinedButton(
+                        onPressed: () => showProductDetails(context, p),
+                        child: const Text('View product')),
+                    menu: widget.isOwner ||
+                            widget.canEditProducts ||
+                            widget.canAdjustStock
+                        ? PopupMenuButton<String>(
+                            tooltip: 'Product actions',
+                            onSelected: (value) {
+                              if (value == 'edit') edit(p);
+                              if (value == 'adjust') adjust(p);
+                              if (value == 'archive') archive(p);
+                            },
+                            itemBuilder: (_) => [
+                                  if (widget.isOwner || widget.canEditProducts)
+                                    const PopupMenuItem(
+                                        value: 'edit',
+                                        child: Text('Edit product')),
+                                  if (widget.canAdjustStock)
+                                    const PopupMenuItem(
+                                        value: 'adjust',
+                                        child: Text('Adjust stock')),
+                                  if (widget.isOwner || widget.canEditProducts)
+                                    const PopupMenuItem(
+                                        value: 'archive',
+                                        child: Text('Archive product')),
+                                ])
+                        : null);
+              }),
           if (products.isEmpty)
-            const Center(
-                child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text('No products found')))
+            const AgriEmptyState(
+                title: 'No products found',
+                message: 'Try a different search or stock filter.',
+                icon: Icons.inventory_2_outlined)
         ]));
       });
 }
