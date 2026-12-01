@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../models/entities.dart';
 import '../../services/store_repository.dart';
+import '../../services/cloudinary_product_image_uploader.dart';
 import '../../widgets/feedback.dart';
 import '../../widgets/product_form_dialog.dart';
 import '../../widgets/product_card.dart';
@@ -31,7 +32,10 @@ class _InventoryViewState extends State<InventoryView> {
         context: context,
         barrierDismissible: false,
         builder: (_) => ProductFormDialog(
-            repo: widget.repo, product: old, canEditCost: widget.isOwner));
+            repo: widget.repo,
+            product: old,
+            canEditCost: widget.isOwner,
+            uploadImage: CloudinaryProductImageUploader().upload));
   }
 
   Future<void> archive(Product product) async {

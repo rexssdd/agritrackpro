@@ -5,7 +5,7 @@ DateTime date(dynamic v) =>
     v is Timestamp ? v.toDate() : DateTime.fromMillisecondsSinceEpoch(0);
 
 class Product {
-  final String id, name, category, unit, description, imageBase64;
+  final String id, name, category, unit, description, imageBase64, imageUrl;
   final double price, cost;
   final int stock, reorderLevel;
   final bool active;
@@ -20,7 +20,8 @@ class Product {
       required this.reorderLevel,
       this.active = true,
       this.description = '',
-      this.imageBase64 = ''});
+      this.imageBase64 = '',
+      this.imageUrl = ''});
   factory Product.fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
     final m = d.data()!;
     return Product(
@@ -34,11 +35,13 @@ class Product {
         reorderLevel: n(m['reorderLevel']).toInt(),
         active: m['active'] != false,
         description: m['description'] ?? '',
-        imageBase64: m['imageBase64'] is String ? m['imageBase64'] : '');
+        imageBase64: m['imageBase64'] is String ? m['imageBase64'] : '',
+        imageUrl: m['imageUrl'] is String ? m['imageUrl'] : '');
   }
   Map<String, dynamic> toMap() => {
         'description': description,
         'imageBase64': imageBase64,
+        'imageUrl': imageUrl,
         'name': name,
         'category': category,
         'unit': unit,

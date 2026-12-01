@@ -78,10 +78,12 @@ void main() {
     expect(StoreRole.staff.canManageInventory, false);
     expect(StoreRole.inventory.canSell, false);
     expect(StoreRole.inventory.canEditProducts, true);
-    for (final role in StoreRole.values.where((r) => r != StoreRole.owner)) {
+    for (final role in StoreRole.values
+        .where((r) => r != StoreRole.owner && r != StoreRole.admin)) {
       expect(role.canViewProfit, false);
     }
-    expect(StoreRole.parse('admin'), isNull);
+    expect(StoreRole.parse('admin'), StoreRole.admin);
+    expect(StoreRole.admin.canViewProfit, true);
   });
   testWidgets('staff inventory edits require an owner grant', (tester) async {
     await tester.pumpWidget(MaterialApp(

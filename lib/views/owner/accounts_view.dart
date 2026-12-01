@@ -119,6 +119,23 @@ class _AccountsViewState extends State<AccountsView> {
               Builder(builder: (context) {
                 final doc = docs[index];
                 final data = doc.data();
+                final isAdmin = widget.repo.role == 'admin';
+                final roleOptions = isAdmin
+                    ? const [
+                        'owner',
+                        'admin',
+                        'cashier',
+                        'inventory',
+                        'customer',
+                        'staff'
+                      ]
+                    : const [
+                        'admin',
+                        'cashier',
+                        'inventory',
+                        'customer',
+                        'staff'
+                      ];
                 final email =
                     (data['email'] ?? data['gmail'] ?? data['authEmail'])
                             ?.toString()
@@ -149,27 +166,34 @@ class _AccountsViewState extends State<AccountsView> {
                               if (!self)
                                 DropdownButtonFormField<String>(
                                   key: ValueKey('${doc.id}-${data['role']}'),
-                                  initialValue: [
-                                    'cashier',
-                                    'inventory',
-                                    'customer',
-                                    'staff'
-                                  ].contains(data['role'])
-                                      ? data['role'] as String
-                                      : null,
+                                  initialValue:
+                                      roleOptions.contains(data['role'])
+                                          ? data['role'] as String
+                                          : null,
                                   decoration: const InputDecoration(
-                                      labelText: 'Assigned workspace'),
-                                  items: const [
-                                    DropdownMenuItem(
+                                      labelText: 'Assigned role / workspace'),
+                                  items: [
+                                    if (isAdmin)
+                                      const DropdownMenuItem(
+                                          value: 'owner', child: Text('Owner')),
+                                    if (isAdmin)
+                                      const DropdownMenuItem(
+                                          value: 'admin',
+                                          child: Text('Administrator')),
+                                    if (!isAdmin)
+                                      const DropdownMenuItem(
+                                          value: 'admin',
+                                          child: Text('Administrator')),
+                                    const DropdownMenuItem(
                                         value: 'cashier',
                                         child: Text('Cashier')),
-                                    DropdownMenuItem(
+                                    const DropdownMenuItem(
                                         value: 'inventory',
                                         child: Text('Inventory personnel')),
-                                    DropdownMenuItem(
+                                    const DropdownMenuItem(
                                         value: 'customer',
                                         child: Text('Customer catalog')),
-                                    DropdownMenuItem(
+                                    const DropdownMenuItem(
                                         value: 'staff', child: Text('Staff')),
                                   ],
                                   onChanged: working

@@ -15,7 +15,7 @@ before(async () => {
   if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('Run with firebase emulators:exec. Never run against production.');
   env = await initializeTestEnvironment({projectId, firestore: {rules: fs.readFileSync('../firestore.rules', 'utf8')}});
   await env.clearFirestore();
-  for (const role of ['owner','cashier','inventory','customer','staff','disabled','otherCustomer','otherOwner']) {
+  for (const role of ['owner','admin','cashier','inventory','customer','staff','disabled','otherCustomer','otherOwner']) {
     const app = initializeApp({projectId, apiKey: 'demo-key', authDomain: `${projectId}.firebaseapp.com`}, role);
     apps.push(app);
     const auth = getAuth(app);
@@ -69,6 +69,21 @@ test('owner assigns a workspace, non-owner cannot', async () => {
   const fields = {role: 'inventory', updatedAt: serverTimestamp()};
   await assertSucceeds(updateDoc(doc(client('owner'), 'users', users.staff.uid), fields));
   await assertFails(updateDoc(doc(client('cashier'), 'users', users.customer.uid), fields));
+});
+test('admin manages account access including the owner, but not business data', async () => {
+  await assertSucceeds(getDocs(collection(client('admin'), 'users')));
+  await assertSucceeds(getDoc(doc(client('admin'), 'products', 'rice')));
+  await assertSucceeds(getDocs(collection(client('admin'), 'sales')));
+  await assertSucceeds(getDocs(collection(client('admin'), 'expenses')));
+  await assertSucceeds(getDocs(collection(client('admin'), 'stock_movements')));
+  await assertFails(updateDoc(doc(client('admin'), 'products', 'rice'),
+    {stock:999}));
+  await assertSucceeds(updateDoc(doc(client('admin'), 'users', users.owner.uid),
+    {active:false, updatedAt:serverTimestamp()}));
+  await assertSucceeds(updateDoc(doc(client('admin'), 'users', users.owner.uid),
+    {active:true, role:'owner', updatedAt:serverTimestamp()}));
+  await assertFails(updateDoc(doc(client('admin'), 'users', users.admin.uid),
+    {active:false, updatedAt:serverTimestamp()}));
 });
 test('trusted checkout is idempotent, hides costs and deducts stock once', async () => {
   const payload = {items:[{productId:'rice',quantity:2,price:1}],method:'Cash',amountPaid:250,customer:'Farmer'};

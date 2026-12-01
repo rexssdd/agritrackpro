@@ -41,7 +41,7 @@ class StoreRepository {
   }
 
   Stream<List<Product>> watchProducts() =>
-      (role == 'owner' ? products : db.collection('catalog'))
+      (role == 'owner' || role == 'admin' ? products : db.collection('catalog'))
           .orderBy('name')
           .snapshots()
           .map((s) => s.docs.map(Product.fromDoc).toList());
@@ -67,7 +67,9 @@ class StoreRepository {
           .map((s) => s.docs.map((d) => Expense(d.id, d.data())).toList());
   Stream<List<Sale>> watchReceipts() {
     Query<Map<String, dynamic>> query = db.collection('receipts');
-    if (role != 'owner') query = query.where('cashierId', isEqualTo: uid);
+    if (role != 'owner' && role != 'admin') {
+      query = query.where('cashierId', isEqualTo: uid);
+    }
     return query.snapshots().map((s) =>
         s.docs.map((d) => Sale(d.id, d.data())).toList()
           ..sort((a, b) => b.createdAt.compareTo(a.createdAt)));
@@ -250,8 +252,10 @@ class StoreRepository {
   }
 
   Future<void> setAccountRole(String id, String role) async {
-    if (id == uid ||
-        !['cashier', 'inventory', 'customer', 'staff'].contains(role)) {
+    final allowedRoles = this.role == 'admin'
+        ? ['owner', 'admin', 'cashier', 'inventory', 'customer', 'staff']
+        : ['admin', 'cashier', 'inventory', 'customer', 'staff'];
+    if (id == uid || !allowedRoles.contains(role)) {
       throw ArgumentError('Invalid role change');
     }
     await db

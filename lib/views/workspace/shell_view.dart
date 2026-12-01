@@ -6,6 +6,7 @@ import '../../services/store_repository.dart';
 import '../../models/store_role.dart';
 import 'role_workspace.dart';
 import '../owner/owner_console.dart';
+import '../admin/admin_console.dart';
 
 class ShellView extends StatefulWidget {
   const ShellView({super.key});
@@ -78,6 +79,9 @@ class _ShellViewState extends State<ShellView> {
         repo.role = role.name;
         if (role == StoreRole.owner) {
           return OwnerConsole(key: ValueKey('owner-${repo.uid}'), repo: repo);
+        }
+        if (role == StoreRole.admin) {
+          return AdminConsole(key: ValueKey('admin-${repo.uid}'), repo: repo);
         }
         return RoleWorkspace(
             key:

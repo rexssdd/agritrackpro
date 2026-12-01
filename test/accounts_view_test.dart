@@ -31,6 +31,8 @@ class AccountRepo extends Fake implements StoreRepository {
   String? changed;
   String? reset;
   @override
+  String role = 'owner';
+  @override
   String get uid => 'owner';
   @override
   Stream<QuerySnapshot<Map<String, dynamic>>> watchAccounts() =>

@@ -12,11 +12,13 @@ class ProductFormDialog extends StatefulWidget {
       required this.repo,
       this.product,
       this.chooseImage,
+      this.uploadImage,
       this.canEditCost = true});
   final bool canEditCost;
   final StoreRepository repo;
   final Product? product;
   final Future<XFile?> Function()? chooseImage;
+  final Future<String> Function(XFile file)? uploadImage;
   @override
   State<ProductFormDialog> createState() => _ProductFormDialogState();
 }
@@ -39,6 +41,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
   bool saving = false;
   bool picking = false;
   late String imageBase64 = widget.product?.imageBase64 ?? '';
+  late String imageUrl = widget.product?.imageUrl ?? '';
   String? error;
 
   Future<void> pickImage() async {
@@ -64,7 +67,14 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
       final bytes = await file.readAsBytes();
       final codec = await ui.instantiateImageCodec(bytes);
       codec.dispose();
-      if (mounted) setState(() => imageBase64 = base64Encode(bytes));
+      final uploadedUrl =
+          widget.uploadImage == null ? null : await widget.uploadImage!(file);
+      if (mounted) {
+        setState(() {
+          imageUrl = uploadedUrl ?? '';
+          imageBase64 = uploadedUrl == null ? base64Encode(bytes) : '';
+        });
+      }
     } on FormatException catch (e) {
       if (mounted) setState(() => error = e.message);
     } catch (_) {
@@ -154,6 +164,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
       category: classification.text.trim(),
       description: description.text.trim(),
       imageBase64: imageBase64,
+      imageUrl: imageUrl,
       unit: unit.text.trim(),
       price: double.parse(price.text.trim()),
       cost: widget.canEditCost ? double.parse(cost.text.trim()) : 0,
@@ -170,7 +181,8 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
         content: SingleChildScrollView(
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          ProductPhotoPreview(imageBase64: draft.imageBase64),
+          ProductPhotoPreview(
+              imageBase64: draft.imageBase64, imageUrl: draft.imageUrl),
           const SizedBox(height: 12),
           Text(draft.name, style: Theme.of(context).textTheme.titleLarge),
           Text('Category: ${draft.category}'),
@@ -224,7 +236,8 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          ProductPhotoPreview(imageBase64: imageBase64),
+                          ProductPhotoPreview(
+                              imageBase64: imageBase64, imageUrl: imageUrl),
                           const SizedBox(height: 8),
                           OutlinedButton.icon(
                               onPressed: saving || picking ? null : pickImage,
@@ -235,11 +248,14 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                                   : imageBase64.isEmpty
                                       ? 'Add photo'
                                       : 'Change photo')),
-                          if (imageBase64.isNotEmpty)
+                          if (imageBase64.isNotEmpty || imageUrl.isNotEmpty)
                             TextButton(
                                 onPressed: saving || picking
                                     ? null
-                                    : () => setState(() => imageBase64 = ''),
+                                    : () => setState(() {
+                                          imageBase64 = '';
+                                          imageUrl = '';
+                                        }),
                                 child: const Text('Remove photo')),
                           const Text(
                               'Optional product photo. Saved when you tap Save product.'),

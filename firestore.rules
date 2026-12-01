@@ -5,9 +5,11 @@ service cloud.firestore {
     function profile() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
     function roleIn(roles) { return signedIn() && profile().active == true && profile().role in roles; }
     function owner() { return roleIn(['owner']); }
+    function admin() { return roleIn(['admin']); }
+    function accountManager() { return roleIn(['owner','admin']); }
     match /users/{id} {
-      allow get: if signedIn() && (request.auth.uid == id || owner());
-      allow list: if owner();
+      allow get: if signedIn() && (request.auth.uid == id || accountManager());
+      allow list: if accountManager();
       allow create: if signedIn() && request.auth.uid == id
         && request.resource.data.keys().hasOnly(['email','role','active','createdAt'])
         && request.resource.data.email == request.auth.token.email
@@ -15,13 +17,15 @@ service cloud.firestore {
           || (request.auth.token.firebase.sign_in_provider == 'google.com'
             && request.resource.data.role == 'customer' && request.resource.data.active == true))
         && request.resource.data.createdAt == request.time;
-      allow update: if (owner() && request.auth.uid != id
+      allow update: if (accountManager() && request.auth.uid != id
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active','role','inventoryAccess','updatedAt'])
           && request.resource.data.active is bool
           && (!request.resource.data.keys().hasAny(['inventoryAccess'])
             || request.resource.data.inventoryAccess is bool)
           && (request.resource.data.role == resource.data.role
-            || request.resource.data.role in ['cashier','inventory','customer','staff'])
+            || request.resource.data.role in ['cashier','inventory','customer','staff']
+            || (admin() && request.resource.data.role in ['owner','admin'])
+            || (owner() && request.resource.data.role == 'admin'))
           && request.resource.data.updatedAt == request.time)
         || (signedIn() && request.auth.uid == id
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email'])
@@ -38,24 +42,25 @@ service cloud.firestore {
     }
     // All business mutations run through authenticated callable functions.
     match /products/{id} {
-      allow read: if owner();
+      allow read: if roleIn(['owner','admin']);
       allow write: if false;
     }
     match /sales/{id} {
-      allow read: if roleIn(['owner','cashier','staff']);
+      allow read: if roleIn(['owner','admin','cashier','staff']);
       allow write: if false;
     }
     match /catalog/{id} {
-      allow read: if !signedIn() || roleIn(['owner','cashier','inventory','customer','staff']);
+      allow read: if !signedIn() || roleIn(['owner','admin','cashier','inventory','customer','staff']);
       allow write: if false;
     }
     match /customer_orders/{id} {
-      allow read: if roleIn(['owner','cashier','staff']) || (roleIn(['customer']) && resource.data.customerId == request.auth.uid);
+      allow read: if roleIn(['owner','admin','cashier','staff']) || (roleIn(['customer']) && resource.data.customerId == request.auth.uid);
       allow write: if false;
       function party() {
         let order = get(/databases/$(database)/documents/customer_orders/$(id)).data;
         return (roleIn(['customer']) && order.customerId == request.auth.uid)
-          || (owner() && order.businessOwnerId == request.auth.uid);
+          || (owner() && order.businessOwnerId == request.auth.uid)
+          || roleIn(['admin']);
       }
       match /payment_instructions/{instruction} { allow read: if party(); allow write: if false; }
       match /payment_proofs/{proof} { allow read: if party(); allow write: if false; }
@@ -67,17 +72,17 @@ service cloud.firestore {
     match /order_financials/{id} { allow read, write: if false; }
     match /gcash_references/{id} { allow read, write: if false; }
     match /store_settings/{id} {
-      allow get: if roleIn(['owner','cashier','customer']);
+      allow get: if roleIn(['owner','admin','cashier','customer']);
       allow list: if false;
       allow write: if false;
     }
     match /receipts/{id} {
-      allow read: if owner() || (roleIn(['cashier','staff']) && resource.data.cashierId == request.auth.uid)
+      allow read: if roleIn(['owner','admin']) || (roleIn(['cashier','staff']) && resource.data.cashierId == request.auth.uid)
         || (roleIn(['customer']) && resource.data.customerId == request.auth.uid);
       allow write: if false;
     }
-    match /expenses/{id} { allow read: if roleIn(['owner','inventory']); allow write: if false; }
-    match /stock_movements/{id} { allow read: if roleIn(['owner','inventory']) || (roleIn(['staff']) && profile().get('inventoryAccess', false) == true); allow write: if false; }
+    match /expenses/{id} { allow read: if roleIn(['owner','admin','inventory']); allow write: if false; }
+    match /stock_movements/{id} { allow read: if roleIn(['owner','admin','inventory']) || (roleIn(['staff']) && profile().get('inventoryAccess', false) == true); allow write: if false; }
     match /operations/{id} { allow read, write: if false; }
   }
 }

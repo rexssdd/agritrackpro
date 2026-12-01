@@ -1,5 +1,6 @@
 enum StoreRole {
   owner,
+  admin,
   cashier,
   inventory,
   customer,
@@ -13,13 +14,13 @@ enum StoreRole {
   }
 
   bool get canSell => this == owner || this == cashier || this == staff;
-  bool get canManageInventory =>
-      this == owner || this == inventory;
+  bool get canManageInventory => this == owner || this == inventory;
   bool get canEditProducts => this == owner || this == inventory;
   bool get canRecordExpenses => this == owner || this == inventory;
-  bool get canViewProfit => this == owner;
+  bool get canViewProfit => this == owner || this == admin;
   String get label => switch (this) {
         owner => 'Owner',
+        admin => 'Administrator',
         cashier => 'Cashier',
         inventory => 'Inventory personnel',
         customer => 'Customer',

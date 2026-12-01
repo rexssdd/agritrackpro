@@ -87,9 +87,10 @@ class _ReceiptsViewState extends State<ReceiptsView> {
               .toList();
           return ListView(padding: const EdgeInsets.all(16), children: [
             AgriPageHeader(
-                title: widget.repo.role == 'owner'
-                    ? 'Store receipts'
-                    : 'My receipts',
+                title:
+                    widget.repo.role == 'owner' || widget.repo.role == 'admin'
+                        ? 'Store receipts'
+                        : 'My receipts',
                 subtitle:
                     '${daily.length} sales today. Select a transaction to see its receipt.',
                 icon: Icons.receipt_long_outlined),

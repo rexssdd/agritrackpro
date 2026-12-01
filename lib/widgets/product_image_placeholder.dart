@@ -4,9 +4,10 @@ import 'package:flutter/material.dart';
 
 class ProductImagePlaceholder extends StatefulWidget {
   const ProductImagePlaceholder(
-      {super.key, this.size = 100, this.imageBase64 = ''});
+      {super.key, this.size = 100, this.imageBase64 = '', this.imageUrl = ''});
   final double size;
   final String imageBase64;
+  final String imageUrl;
   @override
   State<ProductImagePlaceholder> createState() =>
       _ProductImagePlaceholderState();
@@ -23,7 +24,8 @@ class _ProductImagePlaceholderState extends State<ProductImagePlaceholder> {
   @override
   void didUpdateWidget(covariant ProductImagePlaceholder oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.imageBase64 != widget.imageBase64) decode();
+    if (oldWidget.imageBase64 != widget.imageBase64 ||
+        oldWidget.imageUrl != widget.imageUrl) decode();
   }
 
   void decode() {
@@ -35,6 +37,12 @@ class _ProductImagePlaceholderState extends State<ProductImagePlaceholder> {
     }
   }
 
+  ImageProvider<Object>? get provider {
+    if (widget.imageUrl.isNotEmpty) return NetworkImage(widget.imageUrl);
+    if (bytes == null) return null;
+    return MemoryImage(bytes!);
+  }
+
   void zoom() => showDialog<void>(
       context: context,
       builder: (context) => Dialog.fullscreen(
@@ -44,13 +52,14 @@ class _ProductImagePlaceholderState extends State<ProductImagePlaceholder> {
                   minScale: .5,
                   maxScale: 6,
                   child: Center(
-                      child: Image.memory(bytes!,
+                      child: Image(
+                          image: provider!,
                           fit: BoxFit.contain,
                           errorBuilder: (_, __, ___) =>
                               const Text('Unable to display this photo.')))))));
   @override
   Widget build(BuildContext context) {
-    if (bytes != null) {
+    if (provider != null)
       return ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: Material(
@@ -59,36 +68,28 @@ class _ProductImagePlaceholderState extends State<ProductImagePlaceholder> {
                   onTap: zoom,
                   child: Tooltip(
                       message: 'Tap to enlarge photo',
-                      child: Image.memory(bytes!,
+                      child: Image(
+                          image: provider!,
                           width: widget.size,
                           height: widget.size,
                           fit: BoxFit.contain,
-                          cacheWidth: (widget.size *
-                                  MediaQuery.devicePixelRatioOf(context))
-                              .round()
-                              .clamp(1, 1200),
                           semanticLabel: 'Product photo',
-                          gaplessPlayback: true,
                           errorBuilder: (_, __, ___) =>
                               placeholder(context))))));
-    }
     return placeholder(context);
   }
 
   Widget placeholder(BuildContext context) => Semantics(
-        label: 'Product image placeholder',
-        child: Container(
+      label: 'Product image placeholder',
+      child: Container(
           width: widget.size,
           height: widget.size,
           decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(12),
-            border:
-                Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-          ),
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                  color: Theme.of(context).colorScheme.outlineVariant)),
           child: Icon(Icons.image_outlined,
               size: widget.size * .35,
-              color: Theme.of(context).colorScheme.onSurfaceVariant),
-        ),
-      );
+              color: Theme.of(context).colorScheme.onSurfaceVariant)));
 }

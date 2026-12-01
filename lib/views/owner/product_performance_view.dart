@@ -28,8 +28,9 @@ class _ProductPerformanceViewState extends State<ProductPerformanceView> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.repo.role != 'owner') {
-      return const Center(child: Text('Owner access is required.'));
+    if (widget.repo.role != 'owner' && widget.repo.role != 'admin') {
+      return const Center(
+          child: Text('Owner or administrator access is required.'));
     }
     final model = _model ??= OwnerViewModel(FirebaseReportService(widget.repo));
     return AnimatedBuilder(
@@ -170,7 +171,10 @@ class _ProductPerformanceViewState extends State<ProductPerformanceView> {
       padding: const EdgeInsets.all(12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          ProductImagePlaceholder(size: 128, imageBase64: product.imageBase64),
+          ProductImagePlaceholder(
+              size: 128,
+              imageBase64: product.imageBase64,
+              imageUrl: product.imageUrl),
           const SizedBox(width: 10),
           Expanded(
               child: Column(

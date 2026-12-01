@@ -70,17 +70,24 @@ Sales, Accounts, Reports, Expenses, Stock history, Receipts, GCash QR, Market tr
 and Orders. Only owners can view product costs and profit reports; inventory
 personnel can record and read operating expenses.
 
+Administrators have a separate workspace. They can view products and costs,
+stock movements, expenses, sales/profit reports, receipts, trends, and customer
+orders. They can also assign roles and enable or disable access for any account,
+including owners, but cannot change business or financial records.
+
 The Stock tab's Add product button opens a validated product form for name,
 classification (stored as `category`), description, selling price, purchase cost,
 quantity, unit, and reorder level. Products without descriptions remain readable.
 The Add/Edit form supports Add photo, Change photo, and Remove photo. Images are
 selected from the gallery, requested at 512px and quality 60, and limited to 120 KB.
-Compact thumbnails are stored in Firestore as `imageBase64` with the product, so
-no Cloud Storage bucket is needed. They count toward Firestore storage and network
-usage; larger catalogs should use dedicated image storage. The inventory displays
-saved photos, falling back to placeholders for missing or invalid images. Fully
-rebuild after adding the native image picker plugin. Editing product details
-preserves stock; use Adjust stock for changes.
+Product photos are uploaded with a restricted Cloudinary unsigned upload preset
+from the inventory workspace and the returned `imageUrl` is stored with the product.
+The preset name is `agritrackPro` and the folder is
+`agritrackPro/products`. Existing
+`imageBase64` photos remain supported for backwards compatibility, with a
+placeholder fallback for missing or invalid images. Fully rebuild after adding
+the native image picker plugin. Editing product details preserves stock; use
+Adjust stock for changes.
 
 - [lib/app](lib/app) — application entry widget and shared Material 3 theme
 - [lib/models](lib/models) — Firebase entities and report/dashboard calculations
@@ -127,7 +134,7 @@ fake repositories; they do not modify live Firebase records.
 
 ## Seed sample products and expenses
 
-Sign in as an active owner and click **Seed sample data** (cloud upload icon) in the Owner console, then **Seed Firebase**. This writes 8 products with generated illustrated PNG thumbnails and 5 expenses to the configured Firestore database. Images use the existing imageBase64 field; Cloud Storage is not required. Prices and expenses are sample Philippine peso amounts. Sample expenses affect profit reports.
+Sign in as an active owner and click **Seed sample data** (cloud upload icon) in the Owner console, then **Seed Firebase**. This writes 8 products with generated illustrated PNG thumbnails and 5 expenses to the configured Firestore database. Seed thumbnails continue to use the legacy `imageBase64` field. Prices and expenses are sample Philippine peso amounts. Sample expenses affect profit reports.
 
 The seeder uses stable demo- document IDs and a single transaction. Repeated runs skip existing records, preserving stock changes, product edits, and expense history. Nothing is seeded automatically at startup or during tests. Deploy the callable backend and rules first; the seeder uses the owner-authorized backend.
 

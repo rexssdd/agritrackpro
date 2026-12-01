@@ -38,6 +38,7 @@ No service account key belongs in the app or this repository.
 | Role | Workspace and permissions |
 | --- | --- |
 | Owner | Dashboard, products and purchase costs, checkout, all receipts, accounts, profit reports, expenses, stock history, seeding and migration |
+| Administrator | Account access control plus read-only products/costs, stock history, expenses, sales reports, receipts, trends and customer orders |
 | Cashier | Checkout, customer payment references, own receipt history and daily collection totals by payment method |
 | Inventory | Add/edit products without purchase-cost access, restock/deduct stock, movement history, record/view operating expenses |
 | Customer | Approved-account catalog, preorder cart, pickup or cash-on-delivery selection, and cash/GCash payment choice |
@@ -68,8 +69,8 @@ hidden purchase costs; quantity changes use audited adjustment operations.
   The dashboard queries the current month. Large stores should add server
   aggregates before scaling beyond per-period client-side summaries.
 - Stock history shows the latest 300 movements, clearly labeled in the UI.
-- Product images remain compact base64 PNG/JPEG data in Firestore. No Storage
-  bucket or external image host is required.
+- Product images use a restricted Cloudinary unsigned upload preset. Existing
+  base64 images remain readable for backwards compatibility.
 
 ## Emulator verification
 

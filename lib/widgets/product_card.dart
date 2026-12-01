@@ -16,7 +16,9 @@ Future<void> showProductDetails(BuildContext context, Product product,
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                          ProductPhotoPreview(imageBase64: product.imageBase64),
+                          ProductPhotoPreview(
+                              imageBase64: product.imageBase64,
+                              imageUrl: product.imageUrl),
                           const SizedBox(height: 16),
                           Text(product.category),
                           const SizedBox(height: 12),
@@ -112,6 +114,7 @@ class ProductCard extends StatelessWidget {
                             child: Center(
                                 child: ProductImagePlaceholder(
                                     imageBase64: product.imageBase64,
+                                    imageUrl: product.imageUrl,
                                     size: photoSize))),
                         if (product.stock <= product.reorderLevel)
                           Positioned(
@@ -243,7 +246,10 @@ class ProductSummary extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
       padding: const EdgeInsets.all(12),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        ProductImagePlaceholder(imageBase64: product.imageBase64, size: 96),
+        ProductImagePlaceholder(
+            imageBase64: product.imageBase64,
+            imageUrl: product.imageUrl,
+            size: 96),
         const SizedBox(width: 12),
         Expanded(
             child: Column(
@@ -262,8 +268,10 @@ class ProductSummary extends StatelessWidget {
 }
 
 class ProductPhotoPreview extends StatelessWidget {
-  const ProductPhotoPreview({super.key, required this.imageBase64});
+  const ProductPhotoPreview(
+      {super.key, required this.imageBase64, this.imageUrl = ''});
   final String imageBase64;
+  final String imageUrl;
   @override
   Widget build(BuildContext context) => Center(
       child: ConstrainedBox(
@@ -271,7 +279,7 @@ class ProductPhotoPreview extends StatelessWidget {
           child: AspectRatio(
               aspectRatio: 1,
               child: ProductImagePlaceholder(
-                  imageBase64: imageBase64, size: 300))));
+                  imageBase64: imageBase64, imageUrl: imageUrl, size: 300))));
 }
 
 /// The same saved description is available in cards, carts, and reports.

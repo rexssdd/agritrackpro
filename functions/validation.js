@@ -25,14 +25,17 @@ function product(input) {
   requireValue(description.length > 0 || input.active === false, 'Enter a product description');
   const imageBase64 = input.imageBase64 ?? '';
   requireValue(typeof imageBase64 === 'string' && imageBase64.length <= 163840 && /^[A-Za-z0-9+/=]*$/.test(imageBase64), 'Invalid product image');
+  const imageUrl = input.imageUrl ?? '';
+  requireValue(typeof imageUrl === 'string' && imageUrl.length <= 2048 &&
+    (imageUrl === '' || /^https:\/\/res\.cloudinary\.com\//.test(imageUrl)), 'Invalid product image URL');
   return {name, category: text(input.category, 80), unit: text(input.unit, 30),
-    description, imageBase64,
+    description, imageBase64, imageUrl,
     price: money(input.price), cost: money(input.cost ?? 0),
     stock: quantity(input.stock), reorderLevel: quantity(input.reorderLevel), active: input.active !== false};
 }
 function catalog(product) {
   const visible = {};
-  for (const key of ['name','category','unit','description','imageBase64','price','stock','reorderLevel','active','updatedAt']) {
+  for (const key of ['name','category','unit','description','imageBase64','imageUrl','price','stock','reorderLevel','active','updatedAt']) {
     if (product[key] !== undefined) visible[key] = product[key];
   }
   return visible;
