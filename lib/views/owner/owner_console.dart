@@ -15,6 +15,7 @@ import '../../widgets/confirm_dialog.dart';
 import '../../widgets/feedback.dart';
 import '../../app/theme.dart';
 import '../orders/orders_view.dart';
+import 'store_hours_view.dart';
 
 /// Only mounted after the live profile confirms an active owner role.
 class OwnerConsole extends StatefulWidget {
@@ -117,6 +118,7 @@ class _OwnerConsoleState extends State<OwnerConsole> {
     'Orders',
     'Verify payments',
     'Transactions',
+    'Store hours',
   ];
   static const icons = [
     Icons.dashboard_outlined,
@@ -132,6 +134,7 @@ class _OwnerConsoleState extends State<OwnerConsole> {
     Icons.local_shipping_outlined,
     Icons.fact_check_outlined,
     Icons.manage_search_outlined,
+    Icons.schedule,
   ];
   Widget _page(int index) => switch (index) {
         0 => DashboardView(repo: widget.repo, onOpen: _select),
@@ -152,6 +155,7 @@ class _OwnerConsoleState extends State<OwnerConsole> {
             verificationOnly: true),
         12 => OrdersView(
             repo: widget.repo, customer: false, owner: true, history: true),
+        13 => StoreHoursView(repo: widget.repo),
         _ => OrdersView(repo: widget.repo, customer: false, owner: true),
       };
 
@@ -198,7 +202,7 @@ class _OwnerConsoleState extends State<OwnerConsole> {
                     fontWeight: FontWeight.w700,
                     color: Colors.black54)),
           ),
-          for (final index in [5, 6, 7, 8, 9, 10, 11, 12])
+          for (final index in [5, 6, 7, 8, 9, 10, 11, 12, 13])
             _navigationTile(index, closeDrawer: closeDrawer),
         ],
       );

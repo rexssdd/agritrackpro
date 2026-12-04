@@ -129,6 +129,9 @@ class _OrderDetailsViewState extends State<OrderDetailsView> {
                               Text(order.customerEmail),
                             Text('Placed: ${stamp(order.createdAt)}'),
                             Text('Fulfillment: ${order.deliveryMode}'),
+                            if (order.scheduleMessage.isNotEmpty)
+                              Text(order.scheduleMessage,
+                                  style: const TextStyle(color: Colors.orange)),
                             if (order.address.isNotEmpty)
                               Text('Address: ${order.address}'),
                             Text('Payment method: ${order.paymentMethod}'),

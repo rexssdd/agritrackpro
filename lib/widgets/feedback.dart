@@ -43,6 +43,7 @@ String userErrorText(Object error, {String fallback = genericErrorMessage}) {
       _ => fallback,
     };
   }
+  
   if (error is PlatformException) {
     return switch (error.code) {
       'photo_access_denied' ||
@@ -53,6 +54,7 @@ String userErrorText(Object error, {String fallback = genericErrorMessage}) {
       _ => fallback,
     };
   }
+
   if (error is StateError) return _validationText(error.message, fallback);
   if (error is FormatException) return _validationText(error.message, fallback);
   return fallback;

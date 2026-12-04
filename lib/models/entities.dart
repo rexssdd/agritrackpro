@@ -82,6 +82,74 @@ class Expense {
         createdAt = date(m['createdAt']);
 }
 
+class StoreHours {
+  final bool enabled;
+  final Map<String, Map<String, dynamic>> weekly;
+  final Map<String, Map<String, dynamic>> specialDates;
+
+  const StoreHours({
+    this.enabled = true,
+    this.weekly = const {},
+    this.specialDates = const {},
+  });
+
+  factory StoreHours.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data() ?? {};
+    Map<String, Map<String, dynamic>> map(dynamic value) => value is Map
+        ? value.map((key, value) => MapEntry(
+            '$key', value is Map ? Map<String, dynamic>.from(value) : {}))
+        : {};
+    return StoreHours(
+      enabled: data['enabled'] != false,
+      weekly: map(data['weekly']),
+      specialDates: map(data['specialDates']),
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'enabled': enabled,
+        'weekly': weekly,
+        'specialDates': specialDates,
+      };
+
+  Map<String, dynamic> forDate(DateTime date) {
+    final special = specialDates[
+        '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}'];
+    return special ?? weekly['${date.weekday % 7}'] ?? {};
+  }
+
+  bool isOpen(DateTime date) {
+    if (!enabled) return true;
+    final hours = forDate(date);
+    if (hours['closed'] == true) return false;
+    final open = hours['open'] as String?;
+    final close = hours['close'] as String?;
+    if (open == null || close == null) return false;
+    final openParts = open.split(':').map(int.parse).toList();
+    final closeParts = close.split(':').map(int.parse).toList();
+    final opening =
+        DateTime(date.year, date.month, date.day, openParts[0], openParts[1]);
+    final closing =
+        DateTime(date.year, date.month, date.day, closeParts[0], closeParts[1]);
+    return !date.isBefore(opening) && date.isBefore(closing);
+  }
+
+  DateTime? nextOpen(DateTime from) {
+    for (var i = 0; i < 8; i++) {
+      final day = DateTime(from.year, from.month, from.day + i);
+      final hours = forDate(day);
+      final open = hours['open'] as String?;
+      if (enabled && hours['closed'] != true && open != null) {
+        final parts = open.split(':').map(int.parse).toList();
+        final result =
+            DateTime(day.year, day.month, day.day, parts[0], parts[1]);
+        if (result.isAfter(from)) return result;
+      }
+    }
+    return null;
+  }
+}
+
 class CustomerOrder {
   final String customerName,
       businessOwnerId,
@@ -101,6 +169,9 @@ class CustomerOrder {
       paymentReference,
       status,
       saleId;
+  final bool storeClosedAtOrder;
+  final String scheduleMessage;
+  final DateTime estimatedFulfillmentAt;
   final double total;
   final DateTime createdAt;
   final List<dynamic> items;
@@ -125,6 +196,9 @@ class CustomerOrder {
         paymentReference = m['paymentReference'] ?? '',
         status = m['status'] ?? 'pending',
         saleId = m['saleId'] ?? '',
+        storeClosedAtOrder = m['storeClosedAtOrder'] == true,
+        scheduleMessage = m['scheduleMessage'] ?? '',
+        estimatedFulfillmentAt = date(m['estimatedFulfillmentAt']),
         total = n(m['total']).toDouble(),
         createdAt = date(m['createdAt']),
         items = m['items'] ?? [];

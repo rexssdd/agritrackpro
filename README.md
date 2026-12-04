@@ -32,13 +32,13 @@ firebase.cmd deploy --only functions,firestore:rules --project agritrackpro-7303
 
 The authentication screen supports email/password registration and Google sign-in.
 New accounts receive a pending `users/{authUid}` profile with `role: "staff"`
-and `active: false` on their first app sign-in. Owners approve or disable access
-from the Accounts tab and can send password reset emails. Passwords are never
-displayed or changed directly by the owner. Disabled access blocks store data;
+and `active: false` on their first app sign-in. Administrators approve or disable
+access from the Accounts tab and can send password reset emails. Passwords are never
+displayed or changed directly by an administrator. Disabled access blocks store data;
 it does not disable the Firebase Authentication login account. Existing accounts
 sync their email when they next sign in. Bootstrap the first owner manually in
 Firestore with `role: "owner"` and `active: true`; users cannot assign their own roles.
-Deploy the updated rules to enable pending profiles and owner account management:
+Deploy the updated rules to enable pending profiles and administrator account management:
 
 ```powershell
 firebase.cmd deploy --only functions,firestore:rules --project agritrackpro-73030
@@ -66,14 +66,15 @@ Web uses Firebase's Google popup flow; configure authorized domains in Firebase.
 All roles use responsive workspaces with persistent navigation on wide screens
 and role-specific bottom navigation on phones. Sections load on first visit and
 retain their state when switching. The owner console includes Overview, Products,
-Sales, Accounts, Reports, Expenses, Stock history, Receipts, GCash QR, Market trends,
-and Orders. Only owners can view product costs and profit reports; inventory
-personnel can record and read operating expenses.
+Sales, Reports, Expenses, Stock history, Receipts, GCash QR, Market trends, and
+Orders. Owners and administrators can view product costs and profit reports;
+inventory personnel can record and read operating expenses.
 
 Administrators have a separate workspace. They can view products and costs,
 stock movements, expenses, sales/profit reports, receipts, trends, and customer
-orders. They can also assign roles and enable or disable access for any account,
-including owners, but cannot change business or financial records.
+orders. From the Sales & Profit tab, they can generate, save, print, or share a
+period-based PDF report. They can also assign roles and enable or disable access
+for any account, including owners, but cannot change business or financial records.
 
 The Stock tab's Add product button opens a validated product form for name,
 classification (stored as `category`), description, selling price, purchase cost,

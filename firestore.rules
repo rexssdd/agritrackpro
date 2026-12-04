@@ -6,7 +6,7 @@ service cloud.firestore {
     function roleIn(roles) { return signedIn() && profile().active == true && profile().role in roles; }
     function owner() { return roleIn(['owner']); }
     function admin() { return roleIn(['admin']); }
-    function accountManager() { return roleIn(['owner','admin']); }
+    function accountManager() { return roleIn(['admin']); }
     match /users/{id} {
       allow get: if signedIn() && (request.auth.uid == id || accountManager());
       allow list: if accountManager();
@@ -25,7 +25,7 @@ service cloud.firestore {
           && (request.resource.data.role == resource.data.role
             || request.resource.data.role in ['cashier','inventory','customer','staff']
             || (admin() && request.resource.data.role in ['owner','admin'])
-            || (owner() && request.resource.data.role == 'admin'))
+            )
           && request.resource.data.updatedAt == request.time)
         || (signedIn() && request.auth.uid == id
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email'])
@@ -84,5 +84,6 @@ service cloud.firestore {
     match /expenses/{id} { allow read: if roleIn(['owner','admin','inventory']); allow write: if false; }
     match /stock_movements/{id} { allow read: if roleIn(['owner','admin','inventory']) || (roleIn(['staff']) && profile().get('inventoryAccess', false) == true); allow write: if false; }
     match /operations/{id} { allow read, write: if false; }
+    match /audit_logs/{id} { allow get, list: if admin(); allow write: if false; }
   }
 }

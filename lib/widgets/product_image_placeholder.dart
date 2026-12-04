@@ -25,7 +25,9 @@ class _ProductImagePlaceholderState extends State<ProductImagePlaceholder> {
   void didUpdateWidget(covariant ProductImagePlaceholder oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.imageBase64 != widget.imageBase64 ||
-        oldWidget.imageUrl != widget.imageUrl) decode();
+        oldWidget.imageUrl != widget.imageUrl) {
+      decode();
+    }
   }
 
   void decode() {
@@ -59,7 +61,7 @@ class _ProductImagePlaceholderState extends State<ProductImagePlaceholder> {
                               const Text('Unable to display this photo.')))))));
   @override
   Widget build(BuildContext context) {
-    if (provider != null)
+    if (provider != null) {
       return ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: Material(
@@ -76,6 +78,7 @@ class _ProductImagePlaceholderState extends State<ProductImagePlaceholder> {
                           semanticLabel: 'Product photo',
                           errorBuilder: (_, __, ___) =>
                               placeholder(context))))));
+    }
     return placeholder(context);
   }
 

@@ -53,21 +53,22 @@ test('roles cannot read costs, write stock directly, or escalate themselves', as
   }
   await assertFails(getDoc(doc(client('disabled'), 'catalog', 'rice')));
 });
-test('owner controls staff inventory access', async () => {
+test('admin controls staff inventory access', async () => {
   const product = {name:'Staff test',description:'Seed bags used for the staff inventory test.',category:'Seeds',unit:'bag',price:100,cost:0,stock:0,reorderLevel:2,active:true};
   await assert.rejects(call('staff','saveProduct',{id:'staff-product',product}));
   await assertFails(getDocs(collection(client('staff'),'stock_movements')));
-  await assertSucceeds(updateDoc(doc(client('owner'),'users',users.staff.uid),
+  await assertSucceeds(updateDoc(doc(client('admin'),'users',users.staff.uid),
     {inventoryAccess:true,updatedAt:serverTimestamp()}));
   await call('staff','saveProduct',{id:'staff-product',product});
   await assertSucceeds(getDocs(collection(client('staff'),'stock_movements')));
-  await assertSucceeds(updateDoc(doc(client('owner'),'users',users.staff.uid),
+  await assertSucceeds(updateDoc(doc(client('admin'),'users',users.staff.uid),
     {inventoryAccess:false,updatedAt:serverTimestamp()}));
   await assert.rejects(call('staff','adjustStock',{id:'rice',delta:1,reason:'Revoked'}));
 });
-test('owner assigns a workspace, non-owner cannot', async () => {
+test('admin assigns a workspace, owner and non-admin cannot', async () => {
   const fields = {role: 'inventory', updatedAt: serverTimestamp()};
-  await assertSucceeds(updateDoc(doc(client('owner'), 'users', users.staff.uid), fields));
+  await assertSucceeds(updateDoc(doc(client('admin'), 'users', users.staff.uid), fields));
+  await assertFails(updateDoc(doc(client('owner'), 'users', users.staff.uid), fields));
   await assertFails(updateDoc(doc(client('cashier'), 'users', users.customer.uid), fields));
 });
 test('admin manages account access including the owner, but not business data', async () => {

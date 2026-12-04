@@ -54,6 +54,7 @@ async function execute({tx, db, uid, input, profile, requestId, now}) {
   }
   if (action === 'createOrder') {
     const settings = (await tx.get(ref('store_settings/gcash'))).data();
+    const hours = (await tx.get(ref('store_settings/hours'))).data();
     const method = input.paymentMethod;
     requireValue(['Cash', 'GCash'].includes(method), 'Invalid payment method');
     requireValue(['Pickup', 'Cash on delivery'].includes(input.deliveryMode), 'Invalid delivery mode');
@@ -69,13 +70,38 @@ async function execute({tx, db, uid, input, profile, requestId, now}) {
     const address = v.text(input.address ?? '', 500);
     requireValue(input.deliveryMode === 'Pickup' || address, 'Enter the delivery address');
     const id = `${uid}_${requestId}`;
+    const localNow = new Date(Date.now() + 8 * 60 * 60 * 1000);
+    const weekday = localNow.getUTCDay();
+    const dateKey = `${localNow.getUTCFullYear()}-${String(localNow.getUTCMonth() + 1).padStart(2, '0')}-${String(localNow.getUTCDate()).padStart(2, '0')}`;
+    const today = hours?.specialDates?.[dateKey] || hours?.weekly?.[weekday];
+    const [openHour, openMinute] = String(today?.open || '08:00').split(':').map(Number);
+    const [closeHour, closeMinute] = String(today?.close || '17:00').split(':').map(Number);
+    const openAt = Date.UTC(localNow.getUTCFullYear(), localNow.getUTCMonth(), localNow.getUTCDate(), openHour, openMinute) - 8 * 60 * 60 * 1000;
+    const closeAt = Date.UTC(localNow.getUTCFullYear(), localNow.getUTCMonth(), localNow.getUTCDate(), closeHour, closeMinute) - 8 * 60 * 60 * 1000;
+    const closed = hours?.enabled === false || today?.closed === true || Date.now() < openAt || Date.now() >= closeAt;
+    let availableAt = null;
+    if (closed) {
+      for (let offset = 0; offset < 8 && !availableAt; offset++) {
+        const candidate = new Date(localNow.getTime() + offset * 24 * 60 * 60 * 1000);
+        const candidateKey = `${candidate.getUTCFullYear()}-${String(candidate.getUTCMonth() + 1).padStart(2, '0')}-${String(candidate.getUTCDate()).padStart(2, '0')}`;
+        const candidateHours = hours?.specialDates?.[candidateKey] || hours?.weekly?.[candidate.getUTCDay()];
+        if (candidateHours?.closed === true || !candidateHours?.open) continue;
+        const [hour, minute] = String(candidateHours.open).split(':').map(Number);
+        availableAt = new Date(Date.UTC(candidate.getUTCFullYear(), candidate.getUTCMonth(), candidate.getUTCDate(), hour, minute) - 8 * 60 * 60 * 1000);
+      }
+    }
+    const scheduleMessage = closed && availableAt
+      ? `The store is closed. Your order may be picked up or delivered on ${availableAt.toISOString().slice(0, 16).replace('T', ' ')} (Philippine time).`
+      : '';
     tx.create(ref(`customer_orders/${id}`), {customerId: uid, customerName,
       customerEmail: profile.email ?? '', address, items: sale.items.map(({unitCost, ...item}) => item),
       total: sale.total, deliveryMode: input.deliveryMode, paymentMethod: method,
       paymentReference: '', paymentStatus: 'pending', orderStatus: 'pending_payment', status: 'pending',
       businessOwnerId: settings?.ownerId ?? '', businessName: settings?.businessName ?? '',
       ownerName: settings?.ownerName ?? '', receivingAccount: method === 'GCash' ? settings.mobileNumber : '',
-      accountName: method === 'GCash' ? settings.accountName : '', createdAt: now(), updatedAt: now()});
+      accountName: method === 'GCash' ? settings.accountName : '', storeClosedAtOrder: closed,
+      estimatedFulfillmentAt: availableAt ? availableAt.toISOString() : null, scheduleMessage,
+      createdAt: now(), updatedAt: now()});
     tx.create(ref(`order_financials/${id}`), {items: sale.items, cost: sale.cost, total: sale.total});
     if (method === 'GCash') tx.create(ref(`customer_orders/${id}/payment_instructions/gcash`), {
       imageBase64: settings.imageBase64, accountName: settings.accountName,

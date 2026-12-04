@@ -84,6 +84,11 @@ class StoreRepository {
       .orderBy('createdAt', descending: true)
       .limit(300)
       .snapshots();
+  Stream<QuerySnapshot<Map<String, dynamic>>> watchAuditLogs() => db
+      .collection('audit_logs')
+      .orderBy('createdAt', descending: true)
+      .limit(300)
+      .snapshots();
   Stream<DocumentSnapshot<Map<String, dynamic>>> watchProfile() async* {
     final user = auth.currentUser!;
     final ref = db.collection('users').doc(user.uid);
@@ -133,6 +138,12 @@ class StoreRepository {
 
   Stream<DocumentSnapshot<Map<String, dynamic>>> watchGcashSettings() =>
       db.collection('store_settings').doc('gcash').snapshots();
+  Stream<DocumentSnapshot<Map<String, dynamic>>> watchStoreHours() =>
+      db.collection('store_settings').doc('hours').snapshots();
+
+  Future<void> saveStoreHours(StoreHours hours) async {
+    await operate('saveStoreHours', {'hours': hours.toMap()});
+  }
 
   Stream<List<CustomerOrder>> watchCustomerOrders() {
     Query<Map<String, dynamic>> query = db.collection('customer_orders');
@@ -243,37 +254,46 @@ class StoreRepository {
 
   Stream<QuerySnapshot<Map<String, dynamic>>> watchAccounts() =>
       db.collection('users').snapshots();
+
+  void _requireAdmin() {
+    if (role != 'admin') {
+      throw StateError('Only administrators can manage accounts.');
+    }
+  }
+
   Future<void> setAccountAccess(String id, bool active) async {
+    _requireAdmin();
     if (id == uid) throw StateError('You cannot change your own access.');
-    await db
-        .collection('users')
-        .doc(id)
-        .update({'active': active, 'updatedAt': FieldValue.serverTimestamp()});
+    await operate('setAccountAccess', {'id': id, 'active': active});
   }
 
   Future<void> setAccountRole(String id, String role) async {
-    final allowedRoles = this.role == 'admin'
-        ? ['owner', 'admin', 'cashier', 'inventory', 'customer', 'staff']
-        : ['admin', 'cashier', 'inventory', 'customer', 'staff'];
+    _requireAdmin();
+    const allowedRoles = [
+      'owner',
+      'admin',
+      'cashier',
+      'inventory',
+      'customer',
+      'staff'
+    ];
     if (id == uid || !allowedRoles.contains(role)) {
       throw ArgumentError('Invalid role change');
     }
-    await db
-        .collection('users')
-        .doc(id)
-        .update({'role': role, 'updatedAt': FieldValue.serverTimestamp()});
+    await operate('setAccountRole', {'id': id, 'role': role});
   }
 
   Future<void> setInventoryAccess(String id, bool enabled) async {
+    _requireAdmin();
     if (id == uid) throw ArgumentError('Cannot change your own access');
-    await db.collection('users').doc(id).update({
-      'inventoryAccess': enabled,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
+    await operate('setInventoryAccess', {'id': id, 'enabled': enabled});
   }
 
-  Future<void> sendAccountReset(String email) =>
-      auth.sendPasswordResetEmail(email: email.trim());
+  Future<void> sendAccountReset(String email) {
+    _requireAdmin();
+    return auth.sendPasswordResetEmail(email: email.trim());
+  }
+
   Future<void> saveProduct(Product p) async {
     final data = p.toMap()..remove('updatedAt');
     await operate('saveProduct', {'id': p.id, 'product': data});

@@ -49,9 +49,10 @@ class AccountRepo extends Fake implements StoreRepository {
 }
 
 void main() {
-  testWidgets('Owner can approve staff and send reset without disabling self',
+  testWidgets('Admin can approve staff and send reset without disabling self',
       (tester) async {
     final repo = AccountRepo();
+    repo.role = 'admin';
     await tester.pumpWidget(
         MaterialApp(home: Scaffold(body: AccountsView(repo: repo))));
     await tester.pumpAndSettle();

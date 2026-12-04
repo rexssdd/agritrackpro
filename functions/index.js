@@ -38,6 +38,10 @@ exports.storeOperation = onCall({region: 'us-central1', timeoutSeconds: 120}, as
         rejectGcashPayment: ['owner'],
         advanceOrder: ['owner'],
         markNotificationRead: ['customer'],
+        saveStoreHours: ['owner'],
+        setAccountAccess: ['admin'],
+        setAccountRole: ['admin'],
+        setInventoryAccess: ['admin'],
       };
       if (!can(role, allowed[input.action] ?? []) &&
           !(inventoryAccess && ['saveProduct', 'adjustStock'].includes(input.action))) {
@@ -48,6 +52,34 @@ exports.storeOperation = onCall({region: 'us-central1', timeoutSeconds: 120}, as
       let result = {};
       if (payments.actions.includes(input.action)) {
         result = await payments.execute({tx, db, uid, input, profile: profile.data(), requestId, now});
+      } else if (['setAccountAccess', 'setAccountRole', 'setInventoryAccess'].includes(input.action)) {
+        const targetId = v.id(input.id);
+        if (targetId === uid) throw new HttpsError('invalid-argument', 'You cannot change your own account settings.');
+        const targetRef = db.collection('users').doc(targetId);
+        const target = await tx.get(targetRef);
+        if (!target.exists) throw new HttpsError('not-found', 'Account not found.');
+        if (input.action === 'setAccountAccess') tx.update(targetRef, {active: input.active === true, updatedAt: now()});
+        if (input.action === 'setInventoryAccess') tx.update(targetRef, {inventoryAccess: input.enabled === true, updatedAt: now()});
+        if (input.action === 'setAccountRole') {
+          const allowedRoles = ['owner', 'admin', 'cashier', 'inventory', 'customer', 'staff'];
+          if (!allowedRoles.includes(input.role)) throw new HttpsError('invalid-argument', 'Invalid role.');
+          tx.update(targetRef, {role: input.role, updatedAt: now()});
+        }
+        result = {saved: true};
+      } else if (input.action === 'saveStoreHours') {
+        const hours = input.hours;
+        if (!hours || typeof hours !== 'object' || typeof hours.weekly !== 'object') {
+          throw new HttpsError('invalid-argument', 'Invalid store hours');
+        }
+        tx.set(db.collection('store_settings').doc('hours'), {
+          enabled: hours.enabled !== false,
+          weekly: hours.weekly,
+          specialDates: typeof hours.specialDates === 'object' ? hours.specialDates : {},
+          ownerId: uid,
+          updatedBy: uid,
+          updatedAt: now(),
+        });
+        result = {saved: true};
       } else if (input.action === 'confirmOrder') {
         v.requireValue(input.paymentVerified === true,
             'Confirm payment receipt before completing an order');
@@ -177,6 +209,14 @@ exports.storeOperation = onCall({region: 'us-central1', timeoutSeconds: 120}, as
         }
         result = {count: snapshot.size, after: snapshot.size === 150 ? snapshot.docs.at(-1).id : null};
       }
+      tx.create(db.collection('audit_logs').doc(), {
+        action: input.action,
+        actorUid: uid,
+        actorRole: role,
+        summary: `${input.action} completed`,
+        targetId: input.orderId || input.id || requestId,
+        createdAt: now(),
+      });
       tx.create(operationRef, {action: input.action, result, createdAt: now()});
       return result;
     });
