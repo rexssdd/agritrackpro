@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import '../../models/entities.dart';
 import '../../services/store_repository.dart';
 import '../../widgets/product_card.dart';
-import '../../widgets/agri_ui.dart';
 import '../../widgets/agri_page.dart';
+import 'shop_hours_panel.dart';
 
 class CustomerOrderView extends StatefulWidget {
   const CustomerOrderView({super.key, required this.repo});
@@ -16,6 +16,7 @@ class CustomerOrderView extends StatefulWidget {
 
 class _CustomerOrderViewState extends State<CustomerOrderView> {
   late final _products = widget.repo.watchProducts();
+  late final _hours = widget.repo.watchStoreHours().map(StoreHours.fromDoc);
   final quantities = <String, int>{};
   String search = '';
   String category = 'All';
@@ -65,13 +66,9 @@ class _CustomerOrderViewState extends State<CustomerOrderView> {
               .toList();
           final count = quantities.values.fold<int>(0, (a, b) => a + b);
           return Column(children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
-              child: AgriHero(
-                  title: 'Shop farm essentials',
-                  subtitle: 'Quality supplies for every growing season',
-                  icon: Icons.grass,
-                  compact: true),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: ShopHoursPanel(hours: _hours),
             ),
             Padding(
               padding: const EdgeInsets.all(16),

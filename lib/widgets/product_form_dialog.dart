@@ -40,6 +40,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
       text: widget.product?.reorderLevel.toString() ?? '5');
   bool saving = false;
   bool picking = false;
+  bool uploading = false;
   late String imageBase64 = widget.product?.imageBase64 ?? '';
   late String imageUrl = widget.product?.imageUrl ?? '';
   String? error;
@@ -67,23 +68,34 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
       final bytes = await file.readAsBytes();
       final codec = await ui.instantiateImageCodec(bytes);
       codec.dispose();
-      final uploadedUrl =
-          widget.uploadImage == null ? null : await widget.uploadImage!(file);
+      final upload = widget.uploadImage;
+      String? uploadedUrl;
+      if (upload != null) {
+        if (!mounted) return;
+        setState(() => uploading = true);
+        uploadedUrl = await upload(file);
+      }
       if (mounted) {
         setState(() {
           imageUrl = uploadedUrl ?? '';
           imageBase64 = uploadedUrl == null ? base64Encode(bytes) : '';
         });
       }
-    } on FormatException catch (e) {
-      if (mounted) setState(() => error = e.message);
-    } catch (_) {
+    } catch (exception) {
       if (mounted) {
-        setState(() => error =
-            'Unable to open this photo. Allow photo access and choose a JPG or PNG image.');
+        setState(() => error = uploading
+            ? 'Unable to upload this photo. Check your connection and try again.'
+            : exception is FormatException
+                ? exception.message
+                : 'Unable to open this photo. Allow photo access and choose a JPG or PNG image.');
       }
     } finally {
-      if (mounted) setState(() => picking = false);
+      if (mounted) {
+        setState(() {
+          picking = false;
+          uploading = false;
+        });
+      }
     }
   }
 
@@ -243,11 +255,13 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                               onPressed: saving || picking ? null : pickImage,
                               icon: const Icon(
                                   Icons.add_photo_alternate_outlined),
-                              label: Text(picking
-                                  ? 'Opening photos...'
-                                  : imageBase64.isEmpty
-                                      ? 'Add photo'
-                                      : 'Change photo')),
+                              label: Text(uploading
+                                  ? 'Uploading photo...'
+                                  : picking
+                                      ? 'Opening photos...'
+                                      : imageBase64.isEmpty && imageUrl.isEmpty
+                                          ? 'Add photo'
+                                          : 'Change photo')),
                           if (imageBase64.isNotEmpty || imageUrl.isNotEmpty)
                             TextButton(
                                 onPressed: saving || picking
@@ -258,7 +272,7 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
                                         }),
                                 child: const Text('Remove photo')),
                           const Text(
-                              'Optional product photo. Saved when you tap Save product.'),
+                              'Optional product photo. Confirm and save to apply photo changes.'),
                           const SizedBox(height: 16),
                           field('Product name', name),
                           field('Classification', classification),

@@ -33,7 +33,7 @@ void main() {
       return generated;
     }))!;
     final repo = ImageRepo();
-    Product product(String photo) => Product(
+    Product product(String photo, {String url = ''}) => Product(
         id: 'p1',
         name: 'Seeds',
         category: 'Seeds',
@@ -43,8 +43,10 @@ void main() {
         stock: 2,
         reorderLevel: 1,
         description: 'Seeds for planting',
-        imageBase64: photo);
-    Future<void> open(Product old, Future<XFile?> Function() pick) async {
+        imageBase64: photo,
+        imageUrl: url);
+    Future<void> open(Product old, Future<XFile?> Function() pick,
+        {Future<String> Function(XFile)? upload}) async {
       await tester.pumpWidget(MaterialApp(
           key: UniqueKey(),
           home: Scaffold(
@@ -52,10 +54,10 @@ void main() {
                   key: UniqueKey(),
                   repo: repo,
                   product: old,
-                  chooseImage: pick))));
+                  chooseImage: pick,
+                  uploadImage: upload))));
       await tester.pumpAndSettle();
     }
-
 
     await open(
         product(''),
@@ -93,5 +95,51 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('This photo is too large'), findsOneWidget);
     expect(find.byType(Image), findsNothing);
+
+    const url = 'https://res.cloudinary.com/agritrack/image/upload/seeds.png';
+    var attempts = 0;
+    await open(
+      product(base64Encode(bytes)),
+      () async => XFile.fromData(bytes, name: 'photo.png'),
+      upload: (_) async {
+        if (++attempts == 1) throw StateError('service unavailable');
+        return url;
+      },
+    );
+    Future<void> changePhoto() async {
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Change photo'));
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      await tester.pumpAndSettle();
+    }
+
+    repo.saved = null;
+    await changePhoto();
+    expect(find.textContaining('Unable to upload this photo'), findsOneWidget);
+    expect(tester.widget<Image>(find.byType(Image)).image, isA<MemoryImage>());
+    expect(repo.saved, isNull);
+
+    await changePhoto();
+    expect(find.text('Change photo'), findsOneWidget);
+    expect(attempts, 2);
+    expect(tester.widget<Image>(find.byType(Image)).image, isA<NetworkImage>());
+    await tester.tap(find.text('Save product'));
+    await tester.pumpAndSettle();
+    expect(repo.saved, isNull);
+    await tester.tap(find.text('Confirm and save'));
+    await tester.pumpAndSettle();
+    expect(repo.saved!.toMap()['imageUrl'], url);
+    expect(repo.saved!.imageBase64, isEmpty);
+
+    await open(product(base64Encode(bytes), url: url), () async => null);
+    await tester.tap(find.text('Remove photo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save product'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm and save'));
+    await tester.pumpAndSettle();
+    expect(repo.saved!.imageUrl, isEmpty);
+    expect(repo.saved!.imageBase64, isEmpty);
   });
 }

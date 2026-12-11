@@ -68,6 +68,7 @@ class _InventoryViewState extends State<InventoryView> {
         reorderLevel: product.reorderLevel,
         description: product.description,
         imageBase64: product.imageBase64,
+        imageUrl: product.imageUrl,
         active: false,
       ));
     } catch (error) {
@@ -75,63 +76,123 @@ class _InventoryViewState extends State<InventoryView> {
     }
   }
 
-  Future<void> adjust(Product p) async {
-    final amount = TextEditingController(), reason = TextEditingController();
-    bool add = true;
-    final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-            builder: (ctx, set) => AlertDialog(
-                    title: Text('Adjust ${p.name}'),
-                    content: Column(mainAxisSize: MainAxisSize.min, children: [
-                      SegementChoice(
-                          add: add, onChanged: (v) => set(() => add = v)),
-                      const SizedBox(height: 12),
-                      TextField(
-                          controller: amount,
-                          keyboardType: TextInputType.number,
-                          decoration:
-                              const InputDecoration(labelText: 'Quantity')),
-                      const SizedBox(height: 12),
-                      TextField(
-                          controller: reason,
-                          decoration: const InputDecoration(
-                              labelText: 'Reason / supplier'))
-                    ]),
-                    actions: [
-                      TextButton(
-                          onPressed: () => Navigator.pop(ctx, false),
-                          child: const Text('Cancel')),
-                      FilledButton(
-                          onPressed: () => Navigator.pop(ctx, true),
-                          child: const Text('Save'))
-                    ])));
-    if (ok != true || !mounted) return;
-    try {
-      final q = int.parse(amount.text);
-      if (q <= 0) throw Exception('Quantity must be positive');
-      final delta = add ? q : -q;
-      final confirmed = await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-                title: const Text('Preview stock adjustment'),
-                content: Text(
-                    '${add ? 'Add' : 'Deduct'} $q ${p.unit} for ${p.name}\n\nReason: ${reason.text.trim()}\nStock after change: ${p.stock + delta}'),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(context, false),
-                      child: const Text('Back to edit')),
-                  FilledButton(
-                      onPressed: () => Navigator.pop(context, true),
-                      child: const Text('Confirm adjustment')),
-                ],
-              ));
-      if (confirmed == true) {
-        await widget.repo.adjustStock(p, delta, reason.text);
-      }
-    } catch (e) {
-      if (mounted) errorMessage(context, e);
-    }
+  Future<void> adjust(Product product) async {
+    final form = GlobalKey<FormState>();
+    var quantity = '';
+    var reason = '';
+    var restock = true;
+    var review = false;
+    var saving = false;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, update) {
+          final delta =
+              (int.tryParse(quantity.trim()) ?? 0) * (restock ? 1 : -1);
+          return PopScope(
+            canPop: !saving,
+            child: AlertDialog(
+              scrollable: true,
+              title: Text(review
+                  ? 'Preview stock adjustment'
+                  : 'Adjust ${product.name}'),
+              content: review
+                  ? Text(
+                      '${restock ? 'Add' : 'Deduct'} ${delta.abs()} ${product.unit} for ${product.name}\n\n'
+                      'Reason: ${reason.trim()}\nStock after change: ${product.stock + delta}',
+                    )
+                  : Form(
+                      key: form,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SegementChoice(
+                              add: restock,
+                              onChanged: (value) =>
+                                  update(() => restock = value)),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            initialValue: quantity,
+                            keyboardType: TextInputType.number,
+                            decoration:
+                                const InputDecoration(labelText: 'Quantity'),
+                            onChanged: (value) => quantity = value,
+                            validator: (value) {
+                              final count = int.tryParse(value?.trim() ?? '');
+                              if (count == null || count <= 0) {
+                                return 'Enter a positive whole number';
+                              }
+                              if (!restock && count > product.stock) {
+                                return 'Only ${product.stock} ${product.unit} in stock';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            initialValue: reason,
+                            decoration: const InputDecoration(
+                                labelText: 'Reason / supplier'),
+                            onChanged: (value) => reason = value,
+                            validator: (value) => (value ?? '').trim().isEmpty
+                                ? 'Enter a reason'
+                                : null,
+                          ),
+                        ],
+                      ),
+                    ),
+              actions: [
+                TextButton(
+                  onPressed: saving
+                      ? null
+                      : () {
+                          if (review) {
+                            update(() => review = false);
+                          } else {
+                            Navigator.pop(dialogContext);
+                          }
+                        },
+                  child: Text(review ? 'Back to edit' : 'Cancel'),
+                ),
+                FilledButton(
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          if (!review) {
+                            if (form.currentState!.validate()) {
+                              FocusManager.instance.primaryFocus?.unfocus();
+                              update(() => review = true);
+                            }
+                            return;
+                          }
+                          update(() => saving = true);
+                          try {
+                            await widget.repo
+                                .adjustStock(product, delta, reason.trim());
+                            if (dialogContext.mounted) {
+                              Navigator.pop(dialogContext);
+                            }
+                          } catch (error) {
+                            if (dialogContext.mounted) {
+                              update(() => saving = false);
+                              errorMessage(dialogContext, error);
+                            }
+                          }
+                        },
+                  child: Text(saving
+                      ? 'Saving...'
+                      : review
+                          ? 'Confirm adjustment'
+                          : 'Review adjustment'),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 
   @override

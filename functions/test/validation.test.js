@@ -1,7 +1,18 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const v = require('../validation');
+const {orderSchedule} = require('../manual_payments');
 const product = {name: 'Rice', price: 1.1, cost: 0.7, stock: 10, active: true, unit: 'bag'};
+
+test('after-hours orders use the next future opening in Philippine time', () => {
+  const hours = {specialDates: {'2026-12-12': {closed: true}}};
+  assert.equal(orderSchedule(hours, Date.UTC(2026, 11, 11, 8, 59)).closed, false);
+  const result = orderSchedule(hours, Date.UTC(2026, 11, 11, 9));
+  assert.equal(result.closed, true);
+  assert.equal(result.availableAt.toISOString(), '2026-12-13T00:00:00.000Z');
+  assert.match(result.scheduleMessage, /2026-12-13 08:00 \(Philippine time\)/);
+  assert.equal(orderSchedule({enabled: false}, Date.UTC(2026, 11, 11, 9)).availableAt, null);
+});
 
 test('checkout uses trusted prices and integer cents', () => {
   const sale = v.saleLines([{productId: 'rice', quantity: 3, price: 0}], [product]);
@@ -43,4 +54,20 @@ test('active products require a description and publish it to the catalog', () =
   assert.equal(v.catalog(saved).description,saved.description);
   // Old records without descriptions can still be archived.
   assert.equal(v.product({...input, active:false}).description,'');
+});
+
+test('Cloudinary product URLs are validated and published, and can be cleared', () => {
+  const input = {...product, category: 'Seeds', description: 'Rice seeds', reorderLevel: 1};
+  const imageUrl = 'https://res.cloudinary.com/agritrack/image/upload/seeds.png';
+  const saved = v.product({...input, imageUrl});
+  assert.equal(saved.imageUrl, imageUrl);
+  assert.equal(v.catalog(saved).imageUrl, imageUrl);
+
+  const cleared = v.product({...saved, imageUrl: '', imageBase64: ''});
+  assert.equal(v.catalog(cleared).imageUrl, '');
+  assert.equal(v.catalog(cleared).imageBase64, '');
+
+  for (const url of ['http://res.cloudinary.com/image.png', 'https://example.com/image.png']) {
+    assert.throws(() => v.product({...input, imageUrl: url}), /Invalid product image URL/);
+  }
 });

@@ -115,11 +115,15 @@ class StoreHours {
   Map<String, dynamic> forDate(DateTime date) {
     final special = specialDates[
         '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}'];
-    return special ?? weekly['${date.weekday % 7}'] ?? {};
+    return {
+      'open': '08:00',
+      'close': '17:00',
+      ...?(special ?? weekly['${date.weekday % 7}']),
+    };
   }
 
   bool isOpen(DateTime date) {
-    if (!enabled) return true;
+    if (!enabled) return false;
     final hours = forDate(date);
     if (hours['closed'] == true) return false;
     final open = hours['open'] as String?;
@@ -127,22 +131,22 @@ class StoreHours {
     if (open == null || close == null) return false;
     final openParts = open.split(':').map(int.parse).toList();
     final closeParts = close.split(':').map(int.parse).toList();
-    final opening =
-        DateTime(date.year, date.month, date.day, openParts[0], openParts[1]);
-    final closing =
-        DateTime(date.year, date.month, date.day, closeParts[0], closeParts[1]);
+    final opening = DateTime.utc(
+        date.year, date.month, date.day, openParts[0], openParts[1]);
+    final closing = DateTime.utc(
+        date.year, date.month, date.day, closeParts[0], closeParts[1]);
     return !date.isBefore(opening) && date.isBefore(closing);
   }
 
   DateTime? nextOpen(DateTime from) {
     for (var i = 0; i < 8; i++) {
-      final day = DateTime(from.year, from.month, from.day + i);
+      final day = DateTime.utc(from.year, from.month, from.day + i);
       final hours = forDate(day);
       final open = hours['open'] as String?;
       if (enabled && hours['closed'] != true && open != null) {
         final parts = open.split(':').map(int.parse).toList();
         final result =
-            DateTime(day.year, day.month, day.day, parts[0], parts[1]);
+            DateTime.utc(day.year, day.month, day.day, parts[0], parts[1]);
         if (result.isAfter(from)) return result;
       }
     }

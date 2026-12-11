@@ -33,6 +33,35 @@ function requiredText(value, maximum, message) {
   return result;
 }
 
+function orderSchedule(hours, now = Date.now()) {
+  const offset = 8 * 60 * 60 * 1000;
+  const localNow = new Date(now + offset);
+  const weekday = localNow.getUTCDay();
+  const dateKey = `${localNow.getUTCFullYear()}-${String(localNow.getUTCMonth() + 1).padStart(2, '0')}-${String(localNow.getUTCDate()).padStart(2, '0')}`;
+  const today = hours?.specialDates?.[dateKey] || hours?.weekly?.[weekday];
+  const [openHour, openMinute] = String(today?.open || '08:00').split(':').map(Number);
+  const [closeHour, closeMinute] = String(today?.close || '17:00').split(':').map(Number);
+  const openAt = Date.UTC(localNow.getUTCFullYear(), localNow.getUTCMonth(), localNow.getUTCDate(), openHour, openMinute) - offset;
+  const closeAt = Date.UTC(localNow.getUTCFullYear(), localNow.getUTCMonth(), localNow.getUTCDate(), closeHour, closeMinute) - offset;
+  const closed = hours?.enabled === false || today?.closed === true || now < openAt || now >= closeAt;
+  let availableAt = null;
+  if (closed && hours?.enabled !== false) {
+    for (let daysAhead = 0; daysAhead < 8 && !availableAt; daysAhead++) {
+      const candidate = new Date(localNow.getTime() + daysAhead * 24 * 60 * 60 * 1000);
+      const candidateKey = `${candidate.getUTCFullYear()}-${String(candidate.getUTCMonth() + 1).padStart(2, '0')}-${String(candidate.getUTCDate()).padStart(2, '0')}`;
+      const candidateHours = hours?.specialDates?.[candidateKey] || hours?.weekly?.[candidate.getUTCDay()];
+      if (candidateHours?.closed === true) continue;
+      const [hour, minute] = String(candidateHours?.open || '08:00').split(':').map(Number);
+      const opening = Date.UTC(candidate.getUTCFullYear(), candidate.getUTCMonth(), candidate.getUTCDate(), hour, minute) - offset;
+      if (opening > now) availableAt = new Date(opening);
+    }
+  }
+  const scheduleMessage = closed && availableAt
+    ? `The store is closed. Your order may be picked up or delivered on ${new Date(availableAt.getTime() + offset).toISOString().slice(0, 16).replace('T', ' ')} (Philippine time).`
+    : '';
+  return {closed, availableAt, scheduleMessage};
+}
+
 async function execute({tx, db, uid, input, profile, requestId, now}) {
   const ref = path => db.doc(path);
   const action = input.action;
@@ -70,29 +99,7 @@ async function execute({tx, db, uid, input, profile, requestId, now}) {
     const address = v.text(input.address ?? '', 500);
     requireValue(input.deliveryMode === 'Pickup' || address, 'Enter the delivery address');
     const id = `${uid}_${requestId}`;
-    const localNow = new Date(Date.now() + 8 * 60 * 60 * 1000);
-    const weekday = localNow.getUTCDay();
-    const dateKey = `${localNow.getUTCFullYear()}-${String(localNow.getUTCMonth() + 1).padStart(2, '0')}-${String(localNow.getUTCDate()).padStart(2, '0')}`;
-    const today = hours?.specialDates?.[dateKey] || hours?.weekly?.[weekday];
-    const [openHour, openMinute] = String(today?.open || '08:00').split(':').map(Number);
-    const [closeHour, closeMinute] = String(today?.close || '17:00').split(':').map(Number);
-    const openAt = Date.UTC(localNow.getUTCFullYear(), localNow.getUTCMonth(), localNow.getUTCDate(), openHour, openMinute) - 8 * 60 * 60 * 1000;
-    const closeAt = Date.UTC(localNow.getUTCFullYear(), localNow.getUTCMonth(), localNow.getUTCDate(), closeHour, closeMinute) - 8 * 60 * 60 * 1000;
-    const closed = hours?.enabled === false || today?.closed === true || Date.now() < openAt || Date.now() >= closeAt;
-    let availableAt = null;
-    if (closed) {
-      for (let offset = 0; offset < 8 && !availableAt; offset++) {
-        const candidate = new Date(localNow.getTime() + offset * 24 * 60 * 60 * 1000);
-        const candidateKey = `${candidate.getUTCFullYear()}-${String(candidate.getUTCMonth() + 1).padStart(2, '0')}-${String(candidate.getUTCDate()).padStart(2, '0')}`;
-        const candidateHours = hours?.specialDates?.[candidateKey] || hours?.weekly?.[candidate.getUTCDay()];
-        if (candidateHours?.closed === true || !candidateHours?.open) continue;
-        const [hour, minute] = String(candidateHours.open).split(':').map(Number);
-        availableAt = new Date(Date.UTC(candidate.getUTCFullYear(), candidate.getUTCMonth(), candidate.getUTCDate(), hour, minute) - 8 * 60 * 60 * 1000);
-      }
-    }
-    const scheduleMessage = closed && availableAt
-      ? `The store is closed. Your order may be picked up or delivered on ${availableAt.toISOString().slice(0, 16).replace('T', ' ')} (Philippine time).`
-      : '';
+    const {closed, availableAt, scheduleMessage} = orderSchedule(hours);
     tx.create(ref(`customer_orders/${id}`), {customerId: uid, customerName,
       customerEmail: profile.email ?? '', address, items: sale.items.map(({unitCost, ...item}) => item),
       total: sale.total, deliveryMode: input.deliveryMode, paymentMethod: method,
@@ -200,4 +207,4 @@ async function execute({tx, db, uid, input, profile, requestId, now}) {
   notify('payment', 'Payment confirmed', 'Your GCash payment has been verified. Your digital receipt is available.');
   return {id: receiptId};
 }
-module.exports = {actions, execute, mobile, reference, image};
+module.exports = {actions, execute, mobile, reference, image, orderSchedule};
