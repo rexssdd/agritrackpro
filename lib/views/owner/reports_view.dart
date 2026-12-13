@@ -8,11 +8,18 @@ import '../../services/store_repository.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/agri_page.dart';
 import '../../widgets/agri_ui.dart';
+import '../../widgets/feedback.dart';
 
 class ReportsView extends StatefulWidget {
   final StoreRepository repo;
   final VoidCallback? onProductPerformance;
-  const ReportsView({super.key, required this.repo, this.onProductPerformance});
+  final DateTime Function() now;
+  const ReportsView({
+    super.key,
+    required this.repo,
+    this.onProductPerformance,
+    this.now = DateTime.now,
+  });
   @override
   ReportsViewState createState() => ReportsViewState();
 }
@@ -24,6 +31,7 @@ class ReportsViewState extends State<ReportsView> {
   bool generating = false;
   List<Sale>? _currentSales, _priorSales;
   List<Expense>? _currentExpenses, _priorExpenses;
+  late DateTime _start, _end;
 
   @override
   void initState() {
@@ -32,35 +40,45 @@ class ReportsViewState extends State<ReportsView> {
   }
 
   void _connect() {
-    _sales = widget.repo.watchSalesForPeriod(start, end);
-    _expenses = widget.repo.watchExpensesForPeriod(start, end);
-    _previousSales = widget.repo.watchSalesForPeriod(previousStart, start);
+    final local = StoreHours.philippineTime(widget.now());
+    final year = local.year, month = local.month, day = local.day;
+    final monday = day - local.weekday + 1;
+    final (previous, start, end) = switch (period) {
+      'Today' => (
+          DateTime.utc(year, month, day - 1),
+          DateTime.utc(year, month, day),
+          DateTime.utc(year, month, day + 1)
+        ),
+      'This week' => (
+          DateTime.utc(year, month, monday - 7),
+          DateTime.utc(year, month, monday),
+          DateTime.utc(year, month, monday + 7)
+        ),
+      'This year' => (
+          DateTime.utc(year - 1),
+          DateTime.utc(year),
+          DateTime.utc(year + 1)
+        ),
+      _ => (
+          DateTime.utc(year, month - 1),
+          DateTime.utc(year, month),
+          DateTime.utc(year, month + 1)
+        ),
+    };
+    const offset = Duration(hours: 8);
+    _start = start.subtract(offset);
+    _end = end.subtract(offset);
+    final previousStart = previous.subtract(offset);
+    _currentSales = _priorSales = null;
+    _currentExpenses = _priorExpenses = null;
+    _sales = widget.repo.watchSalesForPeriod(_start, _end);
+    _expenses = widget.repo.watchExpensesForPeriod(_start, _end);
+    _previousSales = widget.repo.watchSalesForPeriod(previousStart, _start);
     _previousExpenses =
-        widget.repo.watchExpensesForPeriod(previousStart, start);
+        widget.repo.watchExpensesForPeriod(previousStart, _start);
   }
 
-  DateTime get start {
-    final n = DateTime.now();
-    return switch (period) {
-      'Today' => DateTime(n.year, n.month, n.day),
-      'This week' => DateTime(n.year, n.month, n.day - n.weekday + 1),
-      'This year' => DateTime(n.year),
-      _ => DateTime(n.year, n.month),
-    };
-  }
-
-  DateTime get end {
-    final n = DateTime.now();
-    return switch (period) {
-      'Today' => DateTime(n.year, n.month, n.day + 1),
-      'This week' => start.add(const Duration(days: 7)),
-      'This year' => DateTime(n.year + 1),
-      _ => DateTime(n.year, n.month + 1),
-    };
-  }
-
-  DateTime get previousStart => start.subtract(end.difference(start));
-  bool matches(DateTime d) => !d.isBefore(start) && d.isBefore(end);
+  bool matches(DateTime d) => !d.isBefore(_start) && d.isBefore(_end);
 
   Future<Uint8List> _buildReport(List<Sale> sales, List<Expense> expenses) =>
       FinancialReportPdf.build(
@@ -73,34 +91,117 @@ class ReportsViewState extends State<ReportsView> {
   Future<void> _exportReport(
       List<Sale> sales, List<Expense> expenses, String action) async {
     setState(() => generating = true);
+    final name = 'AgriTrackPro-${period.replaceAll(' ', '-')}-report';
     try {
       final bytes = await _buildReport(sales, expenses);
-      final name = 'AgriTrackPro-${period.replaceAll(' ', '-')}-report';
-      if (action == 'print')
+      if (action == 'print') {
         await Printing.layoutPdf(onLayout: (_) async => bytes, name: name);
-      else if (action == 'share')
+      } else if (action == 'share') {
         await Printing.sharePdf(bytes: bytes, filename: '$name.pdf');
-      else
-        await PaymentFiles.savePdf(bytes, name);
-      if (mounted && action == 'save')
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Financial report saved.')));
+      } else {
+        final saved = await PaymentFiles.savePdf(bytes, name);
+        if (mounted && saved != null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Financial report saved.')));
+        }
+      }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('Unable to generate report: $error')));
+      }
     } finally {
       if (mounted) setState(() => generating = false);
     }
   }
 
   Future<void> generateReport() async {
+    if (generating) return;
     if (_currentSales == null || _currentExpenses == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('Report data is still loading. Please try again.')));
       return;
     }
     await _exportReport(_currentSales!, _currentExpenses!, 'save');
+  }
+
+  Future<void> _editSaleCost(Sale sale) async {
+    final form = GlobalKey<FormState>();
+    final initial = sale.manualCost ? sale.cost.toStringAsFixed(2) : '';
+    var entered = initial;
+    var saving = false;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, update) => PopScope(
+          canPop: !saving,
+          child: AlertDialog(
+            scrollable: true,
+            title: const Text('Record cost of goods'),
+            content: Form(
+              key: form,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Receipt ${sale.id}'),
+                  for (final item in sale.items.whereType<Map>())
+                    Text('${item['quantity']} × ${item['name']}'),
+                  const SizedBox(height: 12),
+                  const Text(
+                      'Enter the original purchase cost for all items sold in this transaction.'),
+                  TextFormField(
+                    initialValue: initial,
+                    enabled: !saving,
+                    decoration: const InputDecoration(
+                        labelText: 'Total purchase cost (₱)'),
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    onChanged: (value) => entered = value,
+                    validator: (value) {
+                      final input = value?.trim() ?? '';
+                      if (!RegExp(r'^\d{1,10}(\.\d{1,2})?$').hasMatch(input) ||
+                          (double.tryParse(input) ?? double.infinity) >
+                              1000000000) {
+                        return 'Enter an amount from ₱0 to ₱1,000,000,000 with up to two decimals.';
+                      }
+                      return null;
+                    },
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        if (!form.currentState!.validate()) return;
+                        update(() => saving = true);
+                        try {
+                          await widget.repo.recordSaleCost(sale.id,
+                              (double.parse(entered.trim()) * 100).round());
+                          if (dialogContext.mounted)
+                            Navigator.pop(dialogContext);
+                        } catch (error) {
+                          if (dialogContext.mounted) {
+                            update(() => saving = false);
+                            errorMessage(dialogContext, error);
+                          }
+                        }
+                      },
+                child: Text(saving ? 'Saving…' : 'Save cost'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -114,16 +215,25 @@ class ReportsViewState extends State<ReportsView> {
               stream: _previousExpenses,
               builder: (context, pes) {
                 final snapshots = [ss, es, pss, pes];
-                if (snapshots.any((x) => x.hasError))
+                if (snapshots.any((x) => x.hasError)) {
                   return const Center(
                       child: Text('Unable to load financial reports.'));
-                if (snapshots.any((x) => !x.hasData))
+                }
+                if (snapshots.any((x) =>
+                    !x.hasData ||
+                    x.connectionState == ConnectionState.waiting)) {
                   return const Center(child: CircularProgressIndicator());
+                }
                 final sales =
                     ss.data!.where((x) => matches(x.createdAt)).toList();
                 final expenses =
                     es.data!.where((x) => matches(x.createdAt)).toList();
                 final priorSales = pss.data!;
+                final editableCosts = widget.repo.role == 'owner'
+                    ? [...sales, ...priorSales]
+                        .where((sale) => !sale.costRecorded || sale.manualCost)
+                        .toList()
+                    : const <Sale>[];
                 final hasCosts = sales.every((sale) => sale.costRecorded);
                 final priorHasCosts =
                     priorSales.every((sale) => sale.costRecorded);
@@ -164,11 +274,12 @@ class ReportsViewState extends State<ReportsView> {
                               (x) => DropdownMenuItem(value: x, child: Text(x)))
                           .toList(),
                       onChanged: (x) {
-                        if (x != null && x != period)
+                        if (x != null && x != period) {
                           setState(() {
                             period = x;
                             _connect();
                           });
+                        }
                       }),
                   const SizedBox(height: 12),
                   PopupMenuButton<String>(
@@ -239,6 +350,25 @@ class ReportsViewState extends State<ReportsView> {
                   const SizedBox(height: 14),
                   Text('${sales.length} completed transactions',
                       style: Theme.of(context).textTheme.titleMedium),
+                  if (editableCosts.isNotEmpty)
+                    ExpansionTile(
+                      title: const Text('Purchase costs'),
+                      subtitle: Text(
+                          '${editableCosts.where((sale) => !sale.costRecorded).length} sales need a cost'),
+                      children: [
+                        for (final sale in editableCosts)
+                          ListTile(
+                            title: Text(stamp(sale.createdAt)),
+                            subtitle: Text('Receipt ${sale.id}'),
+                            trailing: TextButton(
+                              onPressed: () => _editSaleCost(sale),
+                              child: Text(sale.manualCost
+                                  ? 'Edit ${peso(sale.cost)}'
+                                  : 'Record cost'),
+                            ),
+                          ),
+                      ],
+                    ),
                   if (!hasCosts)
                     const Text(
                         'Purchase costs are unavailable for some sales in this period.')
@@ -298,16 +428,15 @@ class ReportsViewState extends State<ReportsView> {
                         ])
                     ])
                   ])));
-  String _metric(String name, double? value) => value == null
-      ? 'Unavailable'
-      : name == 'Transactions'
-          ? value.toInt().toString()
-          : peso(value);
+  String _metric(String name, double? value) {
+    if (value == null) return 'Unavailable';
+    return name == 'Transactions' ? value.toInt().toString() : peso(value);
+  }
 
-  String _change(double? current, double? previous) => current == null ||
-          previous == null
-      ? '—'
-      : previous == 0
-          ? (current == 0 ? '—' : 'New')
-          : '${((current - previous) / previous * 100).toStringAsFixed(1)}%';
+  String _change(double? current, double? previous) {
+    if (current == null || previous == null) return '—';
+    return previous == 0
+        ? (current == 0 ? '—' : 'New')
+        : '${((current - previous) / previous * 100).toStringAsFixed(1)}%';
+  }
 }

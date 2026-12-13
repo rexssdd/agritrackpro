@@ -323,6 +323,20 @@ test('free cashier checkout saves two lines and deducts stock atomically', async
   assert.equal(saved.total, 30.45);
   assert.equal(saved.costRecorded, false);
   assert.equal('cost' in saved, false);
+  const sale = role => doc(client(role), 'sales', uid + '_completed');
+  const costEntry = (role, cost) => ({
+    cost, costRecorded: true, costSource: 'owner_entry',
+    costUpdatedBy: users[role].uid, costUpdatedAt: serverTimestamp(),
+  });
+  await assertFails(updateDoc(sale('cashier'), costEntry('cashier', 12)));
+  await assertFails(updateDoc(sale('admin'), costEntry('admin', 12)));
+  await assertFails(updateDoc(sale('owner'), {...costEntry('owner', 12), total: 1}));
+  await assertFails(updateDoc(sale('owner'), costEntry('owner', -1)));
+  await assertSucceeds(updateDoc(sale('owner'), costEntry('owner', 12)));
+  await assertSucceeds(updateDoc(sale('owner'), costEntry('owner', 12.50)));
+  assert.equal((await getDoc(sale('admin'))).data().cost, 12.50);
+  await assertFails(getDoc(sale('cashier')));
+  assert.equal('cost' in (await getDoc(receipt(uid + '_completed'))).data(), false);
   for (const [index, id] of ids.entries()) {
     assert.equal((await getDoc(doc(db, 'catalog', id))).data().stock, 2 - index);
     const product = (await getDoc(doc(client('owner'), 'products', id))).data();

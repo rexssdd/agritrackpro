@@ -214,8 +214,19 @@ service cloud.firestore {
       allow update: if saleWriter() && deductForSale();
     }
     match /sales/{id} {
-      allow read: if roleIn(['owner','admin','cashier','staff']);
+      allow read: if roleIn(['owner','admin']);
       allow create: if saleWriter() && validCashierSale(id, request.resource.data);
+      function validOwnerSaleCost() {
+        let before = resource.data;
+        let after = request.resource.data;
+        return (before.get('costRecorded', true) == false || before.get('costSource', '') == 'owner_entry')
+          && after.diff(before).affectedKeys().hasOnly(['cost','costRecorded','costSource','costUpdatedBy','costUpdatedAt'])
+          && after.cost is number && after.cost >= 0 && after.cost <= 1000000000
+          && after.cost == cents(after.cost) / 100.0 && after.costRecorded == true
+          && after.costSource == 'owner_entry' && after.costUpdatedBy == request.auth.uid
+          && after.costUpdatedAt == request.time;
+      }
+      allow update: if owner() && validOwnerSaleCost();
     }
     match /catalog/{id} {
       allow read: if !signedIn() || roleIn(['owner','admin','cashier','inventory','customer','staff']);

@@ -57,7 +57,7 @@ class Product {
 class Sale {
   final String id, method, customer, cashierId, paymentReference;
   final double total, cost, amountPaid;
-  final bool costRecorded;
+  final bool costRecorded, manualCost;
   final DateTime createdAt;
   final List<dynamic> items;
   Sale(this.id, Map<String, dynamic> m)
@@ -68,6 +68,7 @@ class Sale {
         total = n(m['total']).toDouble(),
         cost = n(m['cost']).toDouble(),
         costRecorded = m['costRecorded'] != false,
+        manualCost = m['costSource'] == 'owner_entry',
         amountPaid = n(m['amountPaid']).toDouble(),
         createdAt = date(m['createdAt']),
         items = m['items'] ?? [];

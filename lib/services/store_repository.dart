@@ -54,6 +54,22 @@ class StoreRepository {
       .orderBy('createdAt', descending: true)
       .snapshots()
       .map((s) => s.docs.map((d) => Sale(d.id, d.data())).toList());
+
+  Future<void> recordSaleCost(String saleId, int costCents) async {
+    if (role != 'owner')
+      throw StateError('Only the owner can record purchase costs.');
+    if (costCents < 0 || costCents > 100000000000) {
+      throw const FormatException('Enter a valid purchase cost.');
+    }
+    await sales.doc(saleId).update({
+      'cost': costCents / 100,
+      'costRecorded': true,
+      'costSource': 'owner_entry',
+      'costUpdatedBy': uid,
+      'costUpdatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
   Query<Map<String, dynamic>> inPeriod(
           CollectionReference<Map<String, dynamic>> collection,
           DateTime from,

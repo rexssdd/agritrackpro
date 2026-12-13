@@ -98,9 +98,10 @@ class _StoreHoursViewState extends State<StoreHoursView> {
         enabled: enabled,
         weekly: weekly,
       ));
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Store hours saved.')));
+      }
     } catch (e) {
       if (mounted) errorMessage(context, e);
     } finally {
@@ -119,14 +120,16 @@ class _StoreHoursViewState extends State<StoreHoursView> {
           const AgriPageHeader(
               title: 'Store hours',
               subtitle:
-                  'Only the owner can decide when orders are available for pickup or delivery.',
+                  'Set Philippine store hours for checkout and order processing.',
               icon: Icons.schedule),
           if (!loaded)
             Text(snapshot.hasError
                 ? 'Could not load store hours.'
                 : 'Loading store hours…'),
           SwitchListTile(
-              title: const Text('Store accepts orders'),
+              title: const Text('Store open for processing'),
+              subtitle: const Text(
+                  'Customers can still place pending orders when closed.'),
               value: enabled,
               onChanged: canEdit ? (v) => setState(() => enabled = v) : null),
           for (var i = 0; i < 7; i++)
