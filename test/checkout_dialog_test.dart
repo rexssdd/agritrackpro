@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:agritrack_pro/app/theme.dart';
 import 'package:agritrack_pro/models/entities.dart';
 import 'package:agritrack_pro/services/store_repository.dart';
@@ -9,10 +11,15 @@ import 'package:flutter_test/flutter_test.dart';
 
 class CheckoutRepository extends Fake implements StoreRepository {
   final requests = <String?>[];
+  final hours = StreamController<DocumentSnapshot<Map<String, dynamic>>>();
+  final payments = StreamController<DocumentSnapshot<Map<String, dynamic>>>();
+  @override
+  Stream<DocumentSnapshot<Map<String, dynamic>>> watchStoreHours() =>
+      hours.stream;
   int sequence = 0;
   @override
   Stream<DocumentSnapshot<Map<String, dynamic>>> watchGcashSettings() =>
-      const Stream.empty();
+      payments.stream;
   @override
   String newRequestId() => 'request-${++sequence}';
   @override
@@ -33,11 +40,33 @@ class CheckoutRepository extends Fake implements StoreRepository {
   }
 }
 
+// ignore: subtype_of_sealed_class
+class _HoursDocument extends Fake
+    implements DocumentSnapshot<Map<String, dynamic>> {
+  _HoursDocument(this.enabled);
+  final bool enabled;
+
+  @override
+  Map<String, dynamic> data() => {'enabled': enabled};
+}
+
+// ignore: subtype_of_sealed_class
+class _PaymentDocument extends Fake
+    implements DocumentSnapshot<Map<String, dynamic>> {
+  _PaymentDocument(this.settings);
+  final Map<String, dynamic> settings;
+
+  @override
+  Map<String, dynamic> data() => settings;
+}
+
 void main() {
   testWidgets(
-      'checkout validates customer details and retries the same request',
+      'closed-store checkout shows the schedule and can submit a pending order',
       (tester) async {
     final repo = CheckoutRepository();
+    addTearDown(repo.hours.close);
+    addTearDown(repo.payments.close);
     String? result;
     final product = Product(
         id: 'rice',
@@ -57,11 +86,40 @@ void main() {
                       result = await showDialog<String>(
                           context: context,
                           builder: (_) => CheckoutDialog(
-                              repo: repo, cart: [CartLine(product, 2)]));
+                              repo: repo,
+                              cart: [CartLine(product, 2)],
+                              now: () => DateTime.utc(2026, 12, 11, 1)));
                     },
                     child: const Text('Open checkout'))))));
     await tester.tap(find.text('Open checkout'));
     await tester.pumpAndSettle();
+    DropdownMenuItem<String> gcashOption() {
+      final dropdown = tester.widget<DropdownButton<String>>(
+          find.byWidgetPredicate((widget) =>
+              widget is DropdownButton<String> && widget.value == 'Cash'));
+      return dropdown.items!.singleWhere((item) => item.value == 'GCash');
+    }
+
+    expect(gcashOption().enabled, isFalse);
+    repo.payments.add(_PaymentDocument({'enabled': true, 'ownerId': 'owner'}));
+    await tester.pumpAndSettle();
+    expect(gcashOption().enabled, isFalse);
+    repo.payments.add(_PaymentDocument({
+      'enabled': true,
+      'ownerId': 'owner',
+      'imageBase64': 'image',
+      'accountName': 'Store',
+      'mobileNumber': '09171234567',
+    }));
+    await tester.pumpAndSettle();
+    expect(gcashOption().enabled, isTrue);
+    repo.hours.add(_HoursDocument(false));
+    await tester.pumpAndSettle();
+    expect(find.text(StoreHours.closedOrderMessage), findsOneWidget);
+    final placeOrder = find.widgetWithText(FilledButton, 'Place order');
+    expect(tester.widget<FilledButton>(placeOrder).onPressed, isNotNull);
+    expect(repo.requests, isEmpty);
+
     await tester.tap(find.text('Place order'));
     await tester.pumpAndSettle();
     expect(find.text('Enter your name'), findsOneWidget);

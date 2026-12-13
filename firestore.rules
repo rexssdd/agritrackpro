@@ -40,50 +40,456 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time);
       allow delete: if false;
     }
-    // All business mutations run through authenticated callable functions.
+    function stockEditor() {
+      return roleIn(['owner','inventory'])
+        || (roleIn(['staff']) && profile().get('inventoryAccess', false) == true);
+    }
+    function productPath(id) {
+      return /databases/$(database)/documents/products/$(id);
+    }
+    function salePath(id) {
+      return /databases/$(database)/documents/sales/$(id);
+    }
+    function saleWriter() { return roleIn(['owner','cashier','staff']); }
+    function newSale(id) {
+      return !exists(salePath(id)) && getAfter(salePath(id)).data.cashierId == request.auth.uid;
+    }
+    function saleContains(sale, productId) {
+      return sale.items[0].productId == productId
+        || (sale.items.size() == 2 && sale.items[1].productId == productId);
+    }
+    function saleMovement(saleId, productId, before, after) {
+      return {'productId': productId, 'productName': before.name,
+        'before': before.stock, 'after': after.stock, 'delta': after.stock - before.stock,
+        'reason': 'Sale', 'saleId': saleId, 'userId': request.auth.uid, 'createdAt': request.time};
+    }
+    function twoDigits(value) { return (value < 10 ? '0' : '') + string(value); }
+    function minutesOf(time) {
+      let parts = time.split(':');
+      return int(parts[0]) * 60 + int(parts[1]);
+    }
+    function checkoutOpen() {
+      let path = /databases/$(database)/documents/store_settings/hours;
+      let hours = exists(path) ? get(path).data : {};
+      let local = request.time + duration.value(8, 'h');
+      let date = string(local.year()) + '-' + twoDigits(local.month()) + '-' + twoDigits(local.day());
+      let day = hours.get('specialDates', {}).get(date,
+        hours.get('weekly', {}).get(string(local.dayOfWeek() % 7), {}));
+      let minute = local.hours() * 60 + local.minutes();
+      return hours.get('enabled', true) != false && day.get('closed', false) != true
+        && minute >= minutesOf(day.get('open', '08:00'))
+        && minute < minutesOf(day.get('close', '17:00'));
+    }
+    function cents(amount) { return int(amount * 100 + 0.5); }
+    function matchesProductPrice(line, product) {
+      return line.keys().hasOnly(['productId','name','unit','quantity','price','subtotal'])
+        && product.get('active', true) == true
+        && product.get('costConfirmed', true) != false
+        && product.price is number && product.price >= 0
+        && line.name == product.name && line.unit == product.unit
+        && line.quantity is int && line.quantity > 0 && line.quantity <= product.stock
+        && line.price == cents(product.price) / 100.0
+        && line.subtotal == (cents(product.price) * line.quantity) / 100.0;
+    }
+    function validSaleLine(id, line) {
+      let path = productPath(line.productId);
+      let before = get(path).data;
+      let after = getAfter(path).data;
+      return matchesProductPrice(line, before)
+        && before.get('lastSaleId', '') != id && after.lastSaleId == id
+        && after.stock == before.stock - line.quantity && after.updatedAt == request.time;
+    }
+    function validCashierSale(id, sale) {
+      let count = sale.items.size();
+      let total = cents(sale.items[0].subtotal)
+        + (count == 2 ? cents(sale.items[1].subtotal) : 0);
+      let receipt = /databases/$(database)/documents/receipts/$(id);
+      return sale.keys().hasOnly(['cashierId','customer','method','paymentReference',
+          'paymentVerified','amountPaid','change','total','costRecorded','items','createdAt'])
+        && id.split('_')[0] == request.auth.uid && sale.cashierId == request.auth.uid
+        && sale.createdAt == request.time && sale.costRecorded == false
+        && sale.customer is string && sale.customer.size() <= 120
+        && sale.paymentReference is string && sale.paymentReference.size() <= 100
+        && sale.paymentVerified == true && sale.method in ['Cash','Bank transfer']
+        && (sale.method == 'Cash' || sale.paymentReference.size() > 0)
+        && sale.amountPaid is number && sale.amountPaid >= 0 && sale.amountPaid <= 1000000000
+        && sale.amountPaid == cents(sale.amountPaid) / 100.0 && cents(sale.amountPaid) >= total
+        && sale.total == total / 100.0 && sale.change == (cents(sale.amountPaid) - total) / 100.0
+        && (count == 1 || count == 2) && validSaleLine(id, sale.items[0])
+        && (count == 1 || (sale.items[0].productId != sale.items[1].productId
+          && validSaleLine(id, sale.items[1])))
+        && !exists(receipt) && getAfter(receipt).data == sale && checkoutOpen();
+    }
+    function catalogRecord(p) {
+      return {'name': p.name, 'category': p.category, 'description': p.description,
+        'unit': p.unit, 'price': p.price, 'stock': p.stock, 'reorderLevel': p.reorderLevel,
+        'active': p.active, 'imageBase64': p.imageBase64, 'imageUrl': p.imageUrl,
+        'updatedAt': p.updatedAt};
+    }
+    function newProductSave(productId, saveId) {
+      let path = productPath(productId);
+      let product = getAfter(path).data;
+      return product.lastProductSaveId == saveId && product.updatedAt == request.time
+        && (!exists(path) || get(path).data.get('lastProductSaveId', '') != saveId);
+    }
+    function validProductSave(id, p) {
+      let audit = /databases/$(database)/documents/audit_logs/$(p.lastProductSaveId);
+      return newProductSave(id, p.lastProductSaveId)
+        && !exists(audit) && existsAfter(audit)
+        && getAfter(/databases/$(database)/documents/catalog/$(id)).data == catalogRecord(p)
+        && p.name is string && p.name.size() > 0 && p.name.size() <= 120
+        && p.category is string && p.category.size() <= 80
+        && p.unit is string && p.unit.size() <= 30
+        && p.description is string && p.description.size() <= 2000
+        && p.active is bool && (!p.active || p.description.size() > 0)
+        && p.price is number && p.price >= 0 && p.price <= 1000000000
+        && p.reorderLevel is int && p.reorderLevel >= 0 && p.reorderLevel <= 10000000
+        && p.imageBase64 is string && p.imageBase64.size() <= 163840
+        && p.imageBase64.matches('^[A-Za-z0-9+/=]*$')
+        && p.imageUrl is string && p.imageUrl.size() <= 2048
+        && (p.imageUrl == '' || p.imageUrl.matches('^https://res[.]cloudinary[.]com/.*$'));
+    }
+    function validOwnerCost(p) {
+      return p.costConfirmed == true && p.cost is number
+        && p.cost >= 0 && p.cost <= 1000000000;
+    }
+    function newStockAdjustment(productId, movementId) {
+      let before = get(productPath(productId)).data;
+      let after = getAfter(productPath(productId)).data;
+      return before.get('lastStockMovementId', '') != movementId
+        && after.lastStockMovementId == movementId
+        && after.updatedAt == request.time && before.stock != after.stock;
+    }
     match /products/{id} {
       allow read: if roleIn(['owner','admin']);
-      allow write: if false;
+      function validStockAdjustment() {
+        let before = resource.data;
+        let after = request.resource.data;
+        let movementId = after.lastStockMovementId;
+        let movementPath = /databases/$(database)/documents/stock_movements/$(movementId);
+        let auditPath = /databases/$(database)/documents/audit_logs/$(movementId);
+        let movement = getAfter(movementPath).data;
+        let catalog = getAfter(/databases/$(database)/documents/catalog/$(id)).data;
+        return after.diff(before).affectedKeys().hasOnly(['stock','updatedAt','lastStockMovementId'])
+          && after.stock is int && after.stock >= 0 && after.stock <= 10000000
+          && newStockAdjustment(id, movementId)
+          && catalog.stock == after.stock && catalog.updatedAt == request.time
+          && !exists(movementPath) && !exists(auditPath) && existsAfter(auditPath)
+          && movement.productId == id && movement.productName == before.name
+          && movement.before == before.stock && movement.after == after.stock
+          && movement.delta == after.stock - before.stock;
+      }
+      function validNewProduct(p) {
+        let opening = /databases/$(database)/documents/stock_movements/$(p.lastProductSaveId);
+        return p.diff(catalogRecord(p)).affectedKeys().hasOnly(['cost','costConfirmed','lastProductSaveId'])
+          && (owner() ? validOwnerCost(p) : p.cost == 0 && p.costConfirmed == false)
+          && p.stock is int && p.stock >= 0 && p.stock <= 10000000
+          && (p.stock == 0 || (!exists(opening) && existsAfter(opening)))
+          && validProductSave(id, p);
+      }
+      function validProductEdit(p) {
+        let changed = p.diff(resource.data).affectedKeys();
+        return changed.hasOnly(['name','category','description','unit','price','reorderLevel',
+          'active','imageBase64','imageUrl','updatedAt','cost','costConfirmed','lastProductSaveId'])
+          && (!p.active || resource.data.get('active', true) != false || owner())
+          && (!changed.hasAny(['cost','costConfirmed']) || (owner() && validOwnerCost(p)))
+          && validProductSave(id, p);
+      }
+      allow create: if stockEditor() && validNewProduct(request.resource.data);
+      allow update: if stockEditor()
+        && (validProductEdit(request.resource.data) || validStockAdjustment());
+      function deductForSale() {
+        let after = request.resource.data;
+        let saleId = after.lastSaleId;
+        let sale = getAfter(salePath(saleId)).data;
+        let movementId = saleId + '_' + id;
+        let movement = /databases/$(database)/documents/stock_movements/$(movementId);
+        let catalog = getAfter(/databases/$(database)/documents/catalog/$(id)).data;
+        return after.diff(resource.data).affectedKeys().hasOnly(['stock','updatedAt','lastSaleId'])
+          && newSale(saleId) && saleContains(sale, id)
+          && catalog.stock == after.stock && catalog.updatedAt == request.time
+          && !exists(movement)
+          && getAfter(movement).data == saleMovement(saleId, id, resource.data, after);
+      }
+      allow update: if saleWriter() && deductForSale();
     }
     match /sales/{id} {
       allow read: if roleIn(['owner','admin','cashier','staff']);
-      allow write: if false;
+      allow create: if saleWriter() && validCashierSale(id, request.resource.data);
     }
     match /catalog/{id} {
       allow read: if !signedIn() || roleIn(['owner','admin','cashier','inventory','customer','staff']);
-      allow write: if false;
+      allow update: if stockEditor()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock','updatedAt'])
+        && request.resource.data.stock == getAfter(productPath(id)).data.stock
+        && request.resource.data.updatedAt == request.time
+        && newStockAdjustment(id, getAfter(productPath(id)).data.lastStockMovementId);
+      function matchingProductSave() {
+        let product = getAfter(productPath(id)).data;
+        return newProductSave(id, product.lastProductSaveId)
+          && request.resource.data == catalogRecord(product);
+      }
+      allow create, update: if stockEditor() && matchingProductSave();
+      function matchingSaleStock() {
+        let product = getAfter(productPath(id)).data;
+        let saleId = product.lastSaleId;
+        return newSale(saleId) && saleContains(getAfter(salePath(saleId)).data, id)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock','updatedAt'])
+          && request.resource.data.stock == product.stock && request.resource.data.updatedAt == request.time;
+      }
+      allow update: if saleWriter() && matchingSaleStock();
+    }
+    function gcashSettings() {
+      return get(/databases/$(database)/documents/store_settings/gcash).data;
+    }
+    function validPaymentImage(image, maxSize) {
+      return image is string && image.size() >= 24 && image.size() <= maxSize
+        && image.matches('^(iVBORw0KGgo|/9j/)[A-Za-z0-9+/=]+$');
+    }
+    function claimId(account, reference) {
+      return hashing.sha256(account + ':' + reference).toHexString().lower();
+    }
+    function newPaymentEvidence(orderId, proofId) {
+      let path = /databases/$(database)/documents/customer_orders/$(orderId);
+      let before = get(path).data;
+      let after = getAfter(path).data;
+      return before.customerId == request.auth.uid && before.paymentMethod == 'GCash'
+        && before.paymentStatus in ['pending','rejected']
+        && before.get('proofId', '') != proofId && after.proofId == proofId
+        && after.paymentStatus == 'pending_verification' && after.submittedAt == request.time;
     }
     match /customer_orders/{id} {
       allow read: if roleIn(['owner','admin','cashier','staff']) || (roleIn(['customer']) && resource.data.customerId == request.auth.uid);
-      allow write: if false;
+      function validOrderLine(items, index) {
+        return items.size() <= index
+          || matchesProductPrice(items[index], get(productPath(items[index].productId)).data);
+      }
+      function validOrderPayment(order) {
+        return (order.paymentMethod == 'Cash' && order.orderStatus == 'pending_approval'
+            && !order.keys().hasAny(['businessOwnerId','businessName','ownerName','accountName','receivingAccount']))
+          || (order.paymentMethod == 'GCash' && order.orderStatus == 'pending_payment'
+            && order.total > 0 && validGcashOrder(order));
+      }
+      function validGcashOrder(order) {
+        let settings = gcashSettings();
+        return settings.enabled == true && settings.imageBase64.size() > 0
+          && order.businessOwnerId == settings.ownerId
+          && order.businessName == settings.businessName && order.ownerName == settings.ownerName
+          && order.accountName == settings.accountName && order.receivingAccount == settings.mobileNumber
+          && existsAfter(/databases/$(database)/documents/customer_orders/$(id)/payment_instructions/gcash);
+      }
+      function validOrder(order) {
+        let items = order.items;
+        let count = items.size();
+        let total = cents(items[0].subtotal) + (count == 2 ? cents(items[1].subtotal) : 0);
+        return order.keys().hasOnly(['customerId','customerName','customerEmail','address',
+            'items','total','deliveryMode','paymentMethod','paymentReference','paymentStatus',
+            'orderStatus','status','storeClosedAtOrder','scheduleMessage','createdAt','updatedAt',
+            'businessOwnerId','businessName','ownerName','accountName','receivingAccount'])
+          && id.split('_')[0] == request.auth.uid && order.customerId == request.auth.uid
+          && order.customerEmail == request.auth.token.get('email', '')
+          && order.customerName is string && order.customerName.size() > 0
+          && order.customerName.size() <= 120 && order.address is string && order.address.size() <= 500
+          && (order.deliveryMode == 'Pickup'
+            || (order.deliveryMode == 'Cash on delivery' && order.address.size() > 0))
+          && order.paymentReference == '' && order.paymentStatus == 'pending'
+          && validOrderPayment(order)
+          && order.status == 'pending' && order.createdAt == request.time && order.updatedAt == request.time
+          && items is list && (count == 1 || count == 2)
+          && validOrderLine(items, 0)
+          && (count == 1 || (items[0].productId != items[1].productId && validOrderLine(items, 1)))
+          && order.total == total / 100.0
+          && order.storeClosedAtOrder == !checkoutOpen()
+          && order.scheduleMessage == (order.storeClosedAtOrder
+            ? 'Your order will be processed during open store hours.' : '');
+      }
+      allow get: if roleIn(['customer']) && id.split('_')[0] == request.auth.uid
+        && !exists(/databases/$(database)/documents/customer_orders/$(id));
+      allow create: if roleIn(['customer']) && validOrder(request.resource.data);
+      function cashOrderApproval() {
+        let before = resource.data;
+        let after = request.resource.data;
+        return before.paymentMethod == 'Cash' && before.status == 'pending'
+          && before.get('paymentStatus', 'pending') == 'pending'
+          && before.get('businessOwnerId', '') in ['', request.auth.uid]
+          && after.diff(before).affectedKeys().hasOnly(['status','orderStatus','approvedBy','approvedAt','updatedAt'])
+          && after.status == 'approved' && after.orderStatus == 'approved'
+          && after.approvedBy == request.auth.uid
+          && after.approvedAt == request.time && after.updatedAt == request.time
+          && checkoutOpen();
+      }
+      allow update: if owner() && cashOrderApproval();
+      function gcashSubmission() {
+        let after = request.resource.data;
+        let proofId = after.proofId;
+        let proof = /databases/$(database)/documents/customer_orders/$(id)/payment_proofs/$(proofId);
+        let claim = claimId(after.receivingAccount, after.paymentReference);
+        let reservation = getAfter(/databases/$(database)/documents/gcash_references/$(claim)).data;
+        return after.diff(resource.data).affectedKeys().hasOnly(['paymentReference','reportedPaymentAmount',
+            'proofId','rejectionReason','paymentStatus','orderStatus','submittedAt','updatedAt'])
+          && newPaymentEvidence(id, proofId)
+          && after.paymentReference.matches('^[0-9]{10,32}$')
+          && after.reportedPaymentAmount == resource.data.total && after.reportedPaymentAmount > 0
+          && after.orderStatus == 'awaiting_payment_verification' && after.rejectionReason == ''
+          && after.updatedAt == request.time && !exists(proof) && existsAfter(proof)
+          && reservation.orderId == id && reservation.paymentReference == after.paymentReference;
+      }
+      allow update: if roleIn(['customer']) && gcashSubmission();
       function party() {
         let order = get(/databases/$(database)/documents/customer_orders/$(id)).data;
         return (roleIn(['customer']) && order.customerId == request.auth.uid)
           || (owner() && order.businessOwnerId == request.auth.uid)
           || roleIn(['admin']);
       }
-      match /payment_instructions/{instruction} { allow read: if party(); allow write: if false; }
-      match /payment_proofs/{proof} { allow read: if party(); allow write: if false; }
+      match /payment_instructions/{instruction} {
+        allow read: if party();
+        function validInstructions() {
+          let orderPath = /databases/$(database)/documents/customer_orders/$(id);
+          let order = getAfter(orderPath).data;
+          let settings = gcashSettings();
+          return instruction == 'gcash' && !exists(orderPath)
+            && order.customerId == request.auth.uid && order.paymentMethod == 'GCash'
+            && request.resource.data == {'imageBase64': settings.imageBase64,
+              'accountName': settings.accountName, 'mobileNumber': settings.mobileNumber,
+              'total': order.total};
+        }
+        allow create: if roleIn(['customer']) && validInstructions();
+      }
+      match /payment_proofs/{proof} {
+        allow read: if party();
+        function validProof() {
+          let data = request.resource.data;
+          let order = getAfter(/databases/$(database)/documents/customer_orders/$(id)).data;
+          return newPaymentEvidence(id, proof)
+            && data.keys().hasOnly(['imageBase64','paymentReference','amount','submittedBy','submittedAt','status'])
+            && data.amount == order.reportedPaymentAmount && data.paymentReference == order.paymentReference
+            && data.submittedBy == request.auth.uid && data.submittedAt == request.time
+            && data.status == 'pending_verification' && validPaymentImage(data.imageBase64, 819200);
+        }
+        allow create: if roleIn(['customer']) && validProof();
+      }
     }
     match /users/{userId}/notifications/{notificationId} {
       allow read: if roleIn(['customer']) && userId == request.auth.uid;
       allow write: if false;
     }
     match /order_financials/{id} { allow read, write: if false; }
-    match /gcash_references/{id} { allow read, write: if false; }
+    match /gcash_references/{id} {
+      function validReservation() {
+        let claim = request.resource.data;
+        let order = getAfter(/databases/$(database)/documents/customer_orders/$(claim.orderId)).data;
+        return claim.keys().hasOnly(['orderId','receivingAccount','paymentReference','createdAt'])
+          && newPaymentEvidence(claim.orderId, order.proofId)
+          && claim.receivingAccount == order.receivingAccount
+          && claim.paymentReference == order.paymentReference && claim.createdAt == request.time
+          && id == claimId(claim.receivingAccount, claim.paymentReference);
+      }
+      allow create: if roleIn(['customer']) && validReservation();
+      allow update: if roleIn(['customer']) && validReservation()
+        && resource.data.orderId == request.resource.data.orderId;
+    }
     match /store_settings/{id} {
-      allow get: if roleIn(['owner','admin','cashier','customer']);
+      allow get: if roleIn(['owner','admin','cashier','customer'])
+        || (id == 'hours' && roleIn(['staff']));
       allow list: if false;
-      allow write: if false;
+      function validGcash(settings) {
+        return id == 'gcash' && owner()
+          && settings.keys().hasOnly(['imageBase64','accountName','mobileNumber','businessName',
+            'ownerName','enabled','ownerId','updatedBy','updatedAt'])
+          && settings.ownerId == request.auth.uid && settings.updatedBy == request.auth.uid
+          && settings.updatedAt == request.time && settings.enabled is bool
+          && settings.accountName is string && settings.accountName.size() <= 120
+          && settings.businessName is string && settings.businessName.size() <= 120
+          && settings.ownerName is string && settings.ownerName.size() <= 120
+          && settings.mobileNumber is string
+          && (settings.mobileNumber == '' || settings.mobileNumber.matches('^09[0-9]{9}$'))
+          && (settings.imageBase64 == '' || validPaymentImage(settings.imageBase64, 163840))
+          && (!settings.enabled || (settings.imageBase64 != '' && settings.mobileNumber != ''
+            && settings.accountName != '' && settings.businessName != '' && settings.ownerName != ''));
+      }
+      allow create: if validGcash(request.resource.data);
+      allow update: if validGcash(request.resource.data)
+        && resource.data.get('ownerId', request.auth.uid) == request.auth.uid;
+      function validDay(day) {
+        return day is map && day.keys().hasOnly(['open','close','closed'])
+          && day.closed is bool && day.open is string && day.close is string
+          && day.open.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+          && day.close.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+      }
+      function validHours() {
+        let hours = request.resource.data;
+        let week = hours.weekly;
+        return id == 'hours' && owner()
+          && hours.enabled is bool && hours.updatedBy == request.auth.uid
+          && hours.updatedAt == request.time
+          && week is map && week.keys().hasOnly(['0','1','2','3','4','5','6'])
+          && validDay(week['0']) && validDay(week['1']) && validDay(week['2'])
+          && validDay(week['3']) && validDay(week['4']) && validDay(week['5'])
+          && validDay(week['6']);
+      }
+      allow create: if validHours()
+        && request.resource.data.keys().hasOnly(['enabled','weekly','updatedBy','updatedAt']);
+      allow update: if validHours()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['enabled','weekly','updatedBy','updatedAt']);
     }
     match /receipts/{id} {
       allow read: if roleIn(['owner','admin']) || (roleIn(['cashier','staff']) && resource.data.cashierId == request.auth.uid)
         || (roleIn(['customer']) && resource.data.customerId == request.auth.uid);
-      allow write: if false;
+      allow get: if saleWriter() && id.split('_')[0] == request.auth.uid
+        && !exists(/databases/$(database)/documents/receipts/$(id));
+      allow create: if saleWriter() && newSale(id)
+        && request.resource.data == getAfter(salePath(id)).data;
     }
     match /expenses/{id} { allow read: if roleIn(['owner','admin','inventory']); allow write: if false; }
-    match /stock_movements/{id} { allow read: if roleIn(['owner','admin','inventory']) || (roleIn(['staff']) && profile().get('inventoryAccess', false) == true); allow write: if false; }
+    match /stock_movements/{id} {
+      allow read: if roleIn(['owner','admin','inventory']) || (roleIn(['staff']) && profile().get('inventoryAccess', false) == true);
+      allow create: if stockEditor()
+        && request.resource.data.keys().hasOnly(['productId','productName','delta','before','after','reason','userId','createdAt'])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 500
+        && (openingStock() || newStockAdjustment(request.resource.data.productId, id));
+      function openingStock() {
+        let movement = request.resource.data;
+        let path = productPath(movement.productId);
+        let product = getAfter(path).data;
+        return !exists(path) && newProductSave(movement.productId, id)
+          && product.stock > 0 && movement.before == 0
+          && movement.after == product.stock && movement.delta == product.stock
+          && movement.productName == product.name && movement.reason == 'Opening stock';
+      }
+      function matchingSaleMovement() {
+        let movement = request.resource.data;
+        let path = productPath(movement.productId);
+        let sale = getAfter(salePath(movement.saleId)).data;
+        return id == movement.saleId + '_' + movement.productId
+          && newSale(movement.saleId) && saleContains(sale, movement.productId)
+          && movement == saleMovement(movement.saleId, movement.productId, get(path).data, getAfter(path).data);
+      }
+      allow create: if saleWriter() && matchingSaleMovement();
+    }
     match /operations/{id} { allow read, write: if false; }
-    match /audit_logs/{id} { allow get, list: if admin(); allow write: if false; }
+    match /audit_logs/{id} {
+      allow get, list: if admin();
+      allow create: if stockEditor()
+        && request.resource.data.keys().hasOnly(['action','actorUid','actorRole','summary','targetId','createdAt'])
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorRole == profile().role
+        && request.resource.data.createdAt == request.time
+        && (stockAudit() || productAudit());
+      function stockAudit() {
+        let audit = request.resource.data;
+        return audit.action == 'adjustStock' && audit.summary == 'adjustStock completed'
+          && getAfter(/databases/$(database)/documents/stock_movements/$(id)).data.productId == audit.targetId
+          && newStockAdjustment(audit.targetId, id);
+      }
+      function productAudit() {
+        let audit = request.resource.data;
+        return audit.action == 'saveProduct' && audit.summary == 'saveProduct completed'
+          && newProductSave(audit.targetId, id);
+      }
+    }
   }
 }

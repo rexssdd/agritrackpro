@@ -27,6 +27,7 @@ class _InventoryViewState extends State<InventoryView> {
   late final _products = widget.repo.watchProducts();
   String search = '';
   String stockFilter = 'All';
+  final _restoring = <String>{};
   Future<void> edit(Product? old) async {
     await showDialog<void>(
         context: context,
@@ -73,6 +74,22 @@ class _InventoryViewState extends State<InventoryView> {
       ));
     } catch (error) {
       if (mounted) errorMessage(context, error);
+    }
+  }
+
+  Future<void> unarchive(Product product) async {
+    setState(() => _restoring.add(product.id));
+    try {
+      await widget.repo.unarchiveProduct(product.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${product.name} was unarchived.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) errorMessage(context, error);
+    } finally {
+      if (mounted) setState(() => _restoring.remove(product.id));
     }
   }
 
@@ -204,10 +221,12 @@ class _InventoryViewState extends State<InventoryView> {
               child: Text('Unable to load inventory. Please try again.'));
         }
         if (!s.hasData) return const Center(child: CircularProgressIndicator());
+        final archived = widget.isOwner && stockFilter == 'Archived';
         final products = s.data!
             .where((p) =>
-                p.active &&
-                (stockFilter == 'All' ||
+                (archived ? !p.active : p.active) &&
+                (archived ||
+                    stockFilter == 'All' ||
                     (stockFilter == 'Low stock' &&
                         p.stock > 0 &&
                         p.stock <= p.reorderLevel) ||
@@ -236,10 +255,11 @@ class _InventoryViewState extends State<InventoryView> {
           SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(children: [
-                for (final filter in const [
+                for (final filter in [
                   'All',
                   'Low stock',
-                  'Out of stock'
+                  'Out of stock',
+                  if (widget.isOwner) 'Archived',
                 ]) ...[
                   ChoiceChip(
                       label: Text(filter),
@@ -265,24 +285,32 @@ class _InventoryViewState extends State<InventoryView> {
                             widget.canAdjustStock
                         ? PopupMenuButton<String>(
                             tooltip: 'Product actions',
+                            enabled: !_restoring.contains(p.id),
                             onSelected: (value) {
                               if (value == 'edit') edit(p);
                               if (value == 'adjust') adjust(p);
                               if (value == 'archive') archive(p);
+                              if (value == 'unarchive') unarchive(p);
                             },
                             itemBuilder: (_) => [
                                   if (widget.isOwner || widget.canEditProducts)
                                     const PopupMenuItem(
                                         value: 'edit',
                                         child: Text('Edit product')),
-                                  if (widget.canAdjustStock)
+                                  if (p.active && widget.canAdjustStock)
                                     const PopupMenuItem(
                                         value: 'adjust',
                                         child: Text('Adjust stock')),
-                                  if (widget.isOwner || widget.canEditProducts)
+                                  if (p.active &&
+                                      (widget.isOwner ||
+                                          widget.canEditProducts))
                                     const PopupMenuItem(
                                         value: 'archive',
                                         child: Text('Archive product')),
+                                  if (!p.active && widget.isOwner)
+                                    const PopupMenuItem(
+                                        value: 'unarchive',
+                                        child: Text('Unarchive product')),
                                 ])
                         : null);
               }),

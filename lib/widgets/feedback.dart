@@ -62,7 +62,7 @@ String userErrorText(Object error, {String fallback = genericErrorMessage}) {
 
 String paymentErrorText(Object error) => userErrorText(error);
 bool paymentNeedsRetry(Object error) =>
-    error is FirebaseFunctionsException &&
+    error is FirebaseException &&
     ['unavailable', 'internal', 'unknown', 'deadline-exceeded', 'aborted']
         .contains(error.code);
 

@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import '../models/entities.dart';
@@ -13,6 +15,9 @@ class CartLine {
 }
 
 class StoreRepository {
+  static const maxCheckoutProducts = 2;
+  static const maxCashOrderProducts = 2;
+
   StoreRepository({FirebaseFirestore? firestore, FirebaseAuth? authentication})
       : db = firestore ?? FirebaseFirestore.instance,
         auth = authentication ?? FirebaseAuth.instance;
@@ -65,6 +70,13 @@ class StoreRepository {
       inPeriod(expenses, from, until)
           .snapshots()
           .map((s) => s.docs.map((d) => Expense(d.id, d.data())).toList());
+  Future<Sale> getReceipt(String id) async {
+    final snapshot = await db.collection('receipts').doc(id).get();
+    final data = snapshot.data();
+    if (data == null) throw StateError('Receipt unavailable.');
+    return Sale(snapshot.id, data);
+  }
+
   Stream<List<Sale>> watchReceipts() {
     Query<Map<String, dynamic>> query = db.collection('receipts');
     if (role != 'owner' && role != 'admin') {
@@ -96,25 +108,13 @@ class StoreRepository {
         .any((provider) => provider.providerId == 'google.com');
     final initial = await ref.get().timeout(const Duration(seconds: 20));
     if (initial.exists) {
-      final existingRole = initial.data()?['role'];
-      final shouldUseGoogleCustomerRole =
-          isGoogle && existingRole != 'owner' && existingRole != 'customer';
-      if ((initial.data()?['email'] != user.email && user.email != null) ||
-          shouldUseGoogleCustomerRole) {
+      final email = user.email;
+      if (email != null && initial.data()?['email'] != email) {
         // Repair profiles created before email syncing was added. Await this
         // write so owner account lists receive the email immediately after the
         // user signs in, instead of briefly showing "Email unavailable".
         try {
-          final updates = <String, dynamic>{};
-          if (user.email != null) updates['email'] = user.email;
-          if (shouldUseGoogleCustomerRole) {
-            updates.addAll({
-              'role': 'customer',
-              'active': true,
-              'updatedAt': FieldValue.serverTimestamp(),
-            });
-          }
-          await ref.update(updates);
+          await ref.update({'email': email});
         } catch (error) {
           debugPrint('Profile email sync failed: $error');
         }
@@ -142,7 +142,15 @@ class StoreRepository {
       db.collection('store_settings').doc('hours').snapshots();
 
   Future<void> saveStoreHours(StoreHours hours) async {
-    await operate('saveStoreHours', {'hours': hours.toMap()});
+    await db.collection('store_settings').doc('hours').set(
+        {
+          'enabled': hours.enabled,
+          'weekly': hours.weekly,
+          'updatedBy': uid,
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(
+            mergeFields: ['enabled', 'weekly', 'updatedBy', 'updatedAt']));
   }
 
   Stream<List<CustomerOrder>> watchCustomerOrders() {
@@ -166,17 +174,19 @@ class StoreRepository {
       String ownerName = '',
       bool enabled = false,
       String? requestId}) async {
-    await operate(
-        'saveGcashQr',
-        {
-          'imageBase64': imageBase64,
-          'accountName': accountName,
-          'mobileNumber': mobileNumber,
-          'businessName': businessName,
-          'ownerName': ownerName,
-          'enabled': enabled
-        },
-        requestId: requestId);
+    var mobile = mobileNumber.replaceAll(RegExp(r'[\s()+-]'), '');
+    if (mobile.startsWith('63')) mobile = '0${mobile.substring(2)}';
+    await db.collection('store_settings').doc('gcash').set({
+      'imageBase64': imageBase64,
+      'accountName': accountName.trim(),
+      'mobileNumber': mobile,
+      'businessName': businessName.trim(),
+      'ownerName': ownerName.trim(),
+      'enabled': enabled,
+      'ownerId': uid,
+      'updatedBy': uid,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
   }
 
   Stream<CustomerOrder?> watchOrder(String id) => db
@@ -212,15 +222,64 @@ class StoreRepository {
 
   Future<void> submitGcashPayment(
       String orderId, String reference, String image,
-      {required String requestId}) async {
-    await operate(
-        'submitGcashPayment',
-        {
-          'orderId': orderId,
-          'paymentReference': reference,
-          'imageBase64': image
-        },
-        requestId: requestId);
+      {required String requestId, required double amount}) async {
+    final normalized = reference.replaceAll(RegExp(r'[\s-]'), '');
+    if (!RegExp(r'^\d{10,32}$').hasMatch(normalized) ||
+        !amount.isFinite ||
+        amount <= 0 ||
+        amount > 1000000000) {
+      throw const FormatException(
+          'Enter a valid GCash reference and payment amount.');
+    }
+    final actor = uid;
+    final order = db.collection('customer_orders').doc(orderId);
+    final proof = order.collection('payment_proofs').doc(requestId);
+    await db.runTransaction<void>((tx) async {
+      final data = (await tx.get(order)).data();
+      if (data == null ||
+          data['customerId'] != actor ||
+          data['paymentMethod'] != 'GCash') {
+        throw const FormatException(
+            'This order cannot accept GCash payment evidence.');
+      }
+      if (data['proofId'] == requestId) return;
+      if (!['pending', 'rejected'].contains(data['paymentStatus'])) {
+        throw const FormatException(
+            'This order already has a payment awaiting review.');
+      }
+      final reported = (amount * 100).round() / 100;
+      if (reported != data['total']) {
+        throw const FormatException(
+            'Enter the exact amount shown on the order.');
+      }
+      final account = data['receivingAccount'] as String;
+      final claimId =
+          sha256.convert(utf8.encode('$account:$normalized')).toString();
+      tx.set(db.collection('gcash_references').doc(claimId), {
+        'orderId': orderId,
+        'receivingAccount': account,
+        'paymentReference': normalized,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      tx.set(proof, {
+        'imageBase64': image,
+        'paymentReference': normalized,
+        'amount': reported,
+        'submittedBy': actor,
+        'submittedAt': FieldValue.serverTimestamp(),
+        'status': 'pending_verification',
+      });
+      tx.update(order, {
+        'paymentReference': normalized,
+        'reportedPaymentAmount': reported,
+        'proofId': requestId,
+        'rejectionReason': '',
+        'paymentStatus': 'pending_verification',
+        'orderStatus': 'awaiting_payment_verification',
+        'submittedAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    });
   }
 
   Future<void> verifyGcashPayment(CustomerOrder order,
@@ -252,6 +311,35 @@ class StoreRepository {
     });
   }
 
+  Future<void> approveCashOrder(String orderId) async {
+    final order = db.collection('customer_orders').doc(orderId);
+    final actor = uid;
+    await db.runTransaction<void>((tx) async {
+      final current = (await tx.get(order)).data();
+      if (current?['status'] == 'approved' && current?['approvedBy'] == actor) {
+        return;
+      }
+      if (current?['status'] != 'pending' ||
+          current?['paymentMethod'] != 'Cash') {
+        throw const FormatException(
+            'Only pending cash orders can be approved.');
+      }
+      final hours = StoreHours.fromDoc(
+          await tx.get(db.collection('store_settings').doc('hours')));
+      if (!hours.isOpen(StoreHours.philippineTime(DateTime.now()))) {
+        throw const FormatException(
+            'Approve this order during open store hours.');
+      }
+      tx.update(order, {
+        'status': 'approved',
+        'orderStatus': 'approved',
+        'approvedBy': actor,
+        'approvedAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    });
+  }
+
   Stream<QuerySnapshot<Map<String, dynamic>>> watchAccounts() =>
       db.collection('users').snapshots();
 
@@ -280,7 +368,10 @@ class StoreRepository {
     if (id == uid || !allowedRoles.contains(role)) {
       throw ArgumentError('Invalid role change');
     }
-    await operate('setAccountRole', {'id': id, 'role': role});
+    await db.collection('users').doc(id).update({
+      'role': role,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
   }
 
   Future<void> setInventoryAccess(String id, bool enabled) async {
@@ -295,13 +386,149 @@ class StoreRepository {
   }
 
   Future<void> saveProduct(Product p) async {
-    final data = p.toMap()..remove('updatedAt');
-    await operate('saveProduct', {'id': p.id, 'product': data});
+    final creating = p.id.isEmpty;
+    final editingCost = role == 'owner';
+    final product = creating ? products.doc() : products.doc(p.id);
+    final catalog = db.collection('catalog').doc(product.id);
+    final audit = db.collection('audit_logs').doc();
+    final actor = uid;
+    double cents(double amount) => (amount * 100).round() / 100;
+
+    await db.runTransaction<void>((tx) async {
+      var stock = p.stock;
+      if (!creating) {
+        final published = (await tx.get(catalog)).data();
+        final current = published ?? (await tx.get(product)).data();
+        if (current == null) throw StateError('This product no longer exists.');
+        stock = current['stock'] as int;
+      }
+      final public = p.toMap()
+        ..remove('cost')
+        ..['price'] = cents(p.price)
+        ..['stock'] = stock;
+      final record = <String, dynamic>{
+        ...public,
+        'lastProductSaveId': audit.id,
+        if (editingCost || creating) 'cost': editingCost ? cents(p.cost) : 0,
+        if (editingCost || creating) 'costConfirmed': editingCost,
+      };
+      if (creating) {
+        tx.set(product, record);
+      } else {
+        tx.update(product, record..remove('stock'));
+      }
+      tx.set(catalog, public);
+      if (creating && stock > 0) {
+        tx.set(db.collection('stock_movements').doc(audit.id), {
+          'productId': product.id,
+          'productName': p.name,
+          'before': 0,
+          'after': stock,
+          'delta': stock,
+          'reason': 'Opening stock',
+          'createdAt': FieldValue.serverTimestamp(),
+          'userId': actor,
+        });
+      }
+      tx.set(audit, {
+        'action': 'saveProduct',
+        'actorUid': actor,
+        'actorRole': role,
+        'summary': 'saveProduct completed',
+        'targetId': product.id,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    });
+  }
+
+  Future<void> unarchiveProduct(String id) async {
+    if (role != 'owner')
+      throw StateError('Only the owner can unarchive products.');
+    final product = products.doc(id);
+    final catalog = db.collection('catalog').doc(id);
+    final audit = db.collection('audit_logs').doc();
+    final actor = uid;
+    await db.runTransaction<void>((tx) async {
+      final current = await tx.get(product);
+      if (!current.exists) throw StateError('This product no longer exists.');
+      final item = Product.fromDoc(current);
+      if (item.active) return;
+      if (item.description.trim().isEmpty) {
+        throw const FormatException(
+            'Add a product description before unarchiving.');
+      }
+      final updatedAt = FieldValue.serverTimestamp();
+      tx.update(product, {
+        'active': true,
+        'updatedAt': updatedAt,
+        'lastProductSaveId': audit.id,
+      });
+      tx.set(
+          catalog,
+          item.toMap()
+            ..remove('cost')
+            ..['active'] = true
+            ..['updatedAt'] = updatedAt);
+      tx.set(audit, {
+        'action': 'saveProduct',
+        'actorUid': actor,
+        'actorRole': role,
+        'summary': 'saveProduct completed',
+        'targetId': id,
+        'createdAt': updatedAt,
+      });
+    });
   }
 
   Future<void> adjustStock(Product p, int delta, String reason) async {
-    await operate(
-        'adjustStock', {'id': p.id, 'delta': delta, 'reason': reason.trim()});
+    final note = reason.trim();
+    if (delta == 0 ||
+        delta.abs() > 10000000 ||
+        note.isEmpty ||
+        note.length > 500) {
+      throw StateError(
+          'Enter a valid stock change and a reason up to 500 characters.');
+    }
+    final item = db.collection('catalog').doc(p.id);
+    final movement = db.collection('stock_movements').doc();
+    final audit = db.collection('audit_logs').doc(movement.id);
+    final actor = uid;
+    final adjusted = await db.runTransaction((tx) async {
+      final current = (await tx.get(item)).data();
+      if (current == null) return false;
+      final before = current['stock'] as int;
+      final after = before + delta;
+      if (after < 0 || after > 10000000) {
+        throw StateError('The updated stock must be between 0 and 10,000,000.');
+      }
+      final stock = {'stock': after, 'updatedAt': FieldValue.serverTimestamp()};
+      tx.update(
+          products.doc(p.id), {...stock, 'lastStockMovementId': movement.id});
+      tx.update(item, stock);
+      tx.set(movement, {
+        'productId': p.id,
+        'productName': current['name'],
+        'delta': delta,
+        'before': before,
+        'after': after,
+        'reason': note,
+        'userId': actor,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      tx.set(audit, {
+        'action': 'adjustStock',
+        'actorUid': actor,
+        'actorRole': role,
+        'summary': 'adjustStock completed',
+        'targetId': p.id,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      return true;
+    });
+    if (!adjusted) {
+      await operate(
+          'adjustStock', {'id': p.id, 'delta': delta, 'reason': note});
+    }
   }
 
   Future<String> checkout(List<CartLine> cart,
@@ -311,20 +538,96 @@ class StoreRepository {
       String paymentReference = '',
       bool paymentVerified = false,
       String? requestId}) async {
-    final result = await operate(
-        'checkout',
-        {
-          'items': cart
-              .map((l) => {'productId': l.product.id, 'quantity': l.quantity})
-              .toList(),
-          'method': method,
-          'amountPaid': amountPaid,
-          'customer': customer.trim(),
-          'paymentReference': paymentReference.trim(),
-          'paymentVerified': paymentVerified,
-        },
-        requestId: requestId);
-    return result['id'] as String;
+    if (cart.isEmpty ||
+        cart.length > maxCheckoutProducts ||
+        cart.map((line) => line.product.id).toSet().length != cart.length) {
+      throw StateError(
+          'A sale can contain up to $maxCheckoutProducts different products.');
+    }
+    if (!amountPaid.isFinite || amountPaid < 0 || amountPaid > 1000000000) {
+      throw StateError('Enter a valid amount received.');
+    }
+    final paidCents = (amountPaid * 100).round();
+    final actor = uid;
+    final id = '${actor}_${requestId ?? newRequestId()}';
+    final receipt = db.collection('receipts').doc(id);
+    final hoursRef = db.collection('store_settings').doc('hours');
+    return db.runTransaction<String>((tx) async {
+      if ((await tx.get(receipt)).exists) return id;
+      final hours = StoreHours.fromDoc(await tx.get(hoursRef));
+      if (!hours.isOpen(StoreHours.philippineTime(DateTime.now()))) {
+        throw const FormatException('Store is closed');
+      }
+      final items = <Map<String, dynamic>>[];
+      final previousStock = <int>[];
+      var totalCents = 0;
+      for (final line in cart) {
+        final productId = line.product.id;
+        final current =
+            (await tx.get(db.collection('catalog').doc(productId))).data();
+        if (current == null ||
+            current['active'] == false ||
+            line.quantity <= 0 ||
+            line.quantity > (current['stock'] as int)) {
+          throw StateError(
+              'Some products are unavailable or have insufficient stock.');
+        }
+        final unitCents = ((current['price'] as num) * 100).round();
+        final subtotalCents = unitCents * line.quantity;
+        totalCents += subtotalCents;
+        previousStock.add(current['stock'] as int);
+        items.add({
+          'productId': productId,
+          'name': current['name'],
+          'unit': current['unit'],
+          'quantity': line.quantity,
+          'price': unitCents / 100,
+          'subtotal': subtotalCents / 100,
+        });
+      }
+      if (paidCents < totalCents) {
+        throw const FormatException('Amount received is insufficient.');
+      }
+      final sale = {
+        'cashierId': actor,
+        'customer': customer.trim(),
+        'method': method,
+        'paymentReference': paymentReference.trim(),
+        'paymentVerified': method == 'Cash' || paymentVerified,
+        'amountPaid': paidCents / 100,
+        'change': (paidCents - totalCents) / 100,
+        'total': totalCents / 100,
+        'costRecorded': false,
+        'items': items,
+        'createdAt': FieldValue.serverTimestamp(),
+      };
+      for (var i = 0; i < cart.length; i++) {
+        final line = cart[i];
+        final productId = line.product.id;
+        final before = previousStock[i];
+        final after = before - line.quantity;
+        final stock = {
+          'stock': after,
+          'updatedAt': FieldValue.serverTimestamp()
+        };
+        tx.update(products.doc(productId), {...stock, 'lastSaleId': id});
+        tx.update(db.collection('catalog').doc(productId), stock);
+        tx.set(db.collection('stock_movements').doc('${id}_$productId'), {
+          'productId': productId,
+          'productName': items[i]['name'],
+          'before': before,
+          'after': after,
+          'delta': -line.quantity,
+          'reason': 'Sale',
+          'saleId': id,
+          'userId': actor,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
+      tx.set(sales.doc(id), sale);
+      tx.set(receipt, sale);
+      return id;
+    });
   }
 
   Future<String> createCustomerOrder(List<CartLine> cart,
@@ -335,21 +638,115 @@ class StoreRepository {
       String customerEmail = '',
       String customerName = '',
       String? requestId}) async {
-    final result = await operate(
-        'createOrder',
-        {
-          'items': cart
-              .map((l) => {'productId': l.product.id, 'quantity': l.quantity})
-              .toList(),
-          'deliveryMode': deliveryMode,
-          'paymentMethod': paymentMethod,
-          'paymentReference': paymentReference.trim(),
-          'address': address.trim(),
-          'customerEmail': customerEmail.trim(),
-          'customerName': customerName.trim(),
+    return _placeOrder(cart, deliveryMode, paymentMethod, address.trim(),
+        customerName.trim(), requestId);
+  }
+
+  Future<String> _placeOrder(
+      List<CartLine> cart,
+      String deliveryMode,
+      String method,
+      String address,
+      String customerName,
+      String? requestId) async {
+    if (method != 'Cash' && method != 'GCash') {
+      throw const FormatException('Choose an available payment method.');
+    }
+    if (cart.isEmpty ||
+        cart.length > maxCashOrderProducts ||
+        cart.map((line) => line.product.id).toSet().length != cart.length) {
+      throw const FormatException(
+          'An order can contain up to $maxCashOrderProducts different products.');
+    }
+    if (customerName.isEmpty ||
+        customerName.length > 120 ||
+        address.length > 500 ||
+        (deliveryMode != 'Pickup' &&
+            (deliveryMode != 'Cash on delivery' || address.isEmpty))) {
+      throw const FormatException(
+          'Check the customer name and delivery address.');
+    }
+    final user = auth.currentUser!;
+    final order = db
+        .collection('customer_orders')
+        .doc('${user.uid}_${requestId ?? newRequestId()}');
+    return db.runTransaction<String>((tx) async {
+      if ((await tx.get(order)).exists) return order.id;
+      final hours = StoreHours.fromDoc(
+          await tx.get(db.collection('store_settings').doc('hours')));
+      final closed = !hours.isOpen(StoreHours.philippineTime(DateTime.now()));
+      GcashSettings? payment;
+      if (method == 'GCash') {
+        payment = GcashSettings(
+            (await tx.get(db.collection('store_settings').doc('gcash')))
+                    .data() ??
+                {});
+        if (!payment.available)
+          throw const FormatException('GCash is unavailable.');
+      }
+      final items = <Map<String, dynamic>>[];
+      var totalCents = 0;
+      for (final line in cart) {
+        final id = line.product.id;
+        final data = (await tx.get(db.collection('catalog').doc(id))).data();
+        if (data == null ||
+            data['active'] == false ||
+            line.quantity <= 0 ||
+            line.quantity > (data['stock'] as int)) {
+          throw const FormatException(
+              'Some products are unavailable or have insufficient stock.');
+        }
+        final unitCents = ((data['price'] as num) * 100).round();
+        if (unitCents != (line.product.price * 100).round()) {
+          throw const FormatException(
+              'A price changed. Reopen your cart to review the updated total.');
+        }
+        final subtotalCents = unitCents * line.quantity;
+        totalCents += subtotalCents;
+        items.add({
+          'productId': id,
+          'name': data['name'],
+          'unit': data['unit'],
+          'quantity': line.quantity,
+          'price': unitCents / 100,
+          'subtotal': subtotalCents / 100,
+        });
+      }
+      tx.set(order, {
+        'customerId': user.uid,
+        'customerName': customerName,
+        'customerEmail': user.email ?? '',
+        'address': address,
+        'items': items,
+        'total': totalCents / 100,
+        'deliveryMode': deliveryMode,
+        'paymentMethod': method,
+        'paymentReference': '',
+        'paymentStatus': 'pending',
+        'orderStatus': payment == null ? 'pending_approval' : 'pending_payment',
+        if (payment != null) ...{
+          'businessOwnerId': payment.ownerId,
+          'businessName': payment.businessName,
+          'ownerName': payment.ownerName,
+          'accountName': payment.accountName,
+          'receivingAccount': payment.mobileNumber,
         },
-        requestId: requestId);
-    return result['id'] as String;
+        'status': 'pending',
+        'storeClosedAtOrder': closed,
+        'scheduleMessage': closed ? StoreHours.closedOrderMessage : '',
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      if (payment != null) {
+        tx.set(order.collection('payment_instructions').doc('gcash'), {
+          'imageBase64': payment.imageBase64,
+          'accountName': payment.accountName,
+          'mobileNumber': payment.mobileNumber,
+          'total': totalCents / 100,
+        });
+      }
+      return order.id;
+    });
   }
 
   Future<void> addExpense(String description, String category, double amount,

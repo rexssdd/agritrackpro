@@ -2,10 +2,13 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:agritrack_pro/models/entities.dart';
+import 'package:agritrack_pro/services/cloudinary_product_image_uploader.dart';
 import 'package:agritrack_pro/services/store_repository.dart';
 import 'package:agritrack_pro/widgets/product_form_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:image_picker/image_picker.dart';
 
 class ImageRepo extends Fake implements StoreRepository {
@@ -17,6 +20,22 @@ class ImageRepo extends Fake implements StoreRepository {
 }
 
 void main() {
+  test('Cloudinary upload targets the configured dynamic folder', () async {
+    const url = 'https://res.cloudinary.com/a78gezpf/image/upload/product.png';
+    final client = MockClient((request) async {
+      expect(request.url.path, '/v1_1/a78gezpf/image/upload');
+      expect(request.body, contains('name="asset_folder"'));
+      expect(request.body, contains('agritrackPro/products'));
+      expect(request.body, contains('name="upload_preset"'));
+      return http.Response(jsonEncode({'secure_url': url}), 200);
+    });
+    addTearDown(client.close);
+    final uploader = CloudinaryProductImageUploader(client: client);
+    final file =
+        XFile.fromData(Uint8List.fromList([1, 2, 3]), name: 'product.png');
+    expect(await uploader.upload(file), url);
+  });
+
   testWidgets('Product photo selection persists and removal clears the image',
       (tester) async {
     final bytes = (await tester.runAsync(() async {
@@ -98,14 +117,13 @@ void main() {
 
     const url = 'https://res.cloudinary.com/agritrack/image/upload/seeds.png';
     var attempts = 0;
-    await open(
-      product(base64Encode(bytes)),
-      () async => XFile.fromData(bytes, name: 'photo.png'),
-      upload: (_) async {
-        if (++attempts == 1) throw StateError('service unavailable');
-        return url;
-      },
-    );
+    Future<XFile> pickPhoto() async => XFile.fromData(bytes, name: 'photo.png');
+    Future<String> upload(XFile file) async {
+      if (++attempts == 1) throw StateError('service unavailable');
+      return url;
+    }
+
+    await open(product('', url: url), pickPhoto, upload: upload);
     Future<void> changePhoto() async {
       await tester.runAsync(() async {
         await tester.tap(find.text('Change photo'));
@@ -116,10 +134,16 @@ void main() {
 
     repo.saved = null;
     await changePhoto();
-    expect(find.textContaining('Unable to upload this photo'), findsOneWidget);
     expect(tester.widget<Image>(find.byType(Image)).image, isA<MemoryImage>());
-    expect(repo.saved, isNull);
+    await tester.tap(find.text('Save product'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm and save'));
+    await tester.pumpAndSettle();
+    expect(repo.saved!.imageBase64, base64Encode(bytes));
+    expect(repo.saved!.imageUrl, isEmpty);
 
+    await open(product(base64Encode(bytes)), pickPhoto, upload: upload);
+    repo.saved = null;
     await changePhoto();
     expect(find.text('Change photo'), findsOneWidget);
     expect(attempts, 2);

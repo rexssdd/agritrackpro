@@ -19,10 +19,12 @@ class _AdminLogsViewState extends State<AdminLogsView> {
       StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: widget.repo.watchAuditLogs(),
         builder: (context, snapshot) {
-          if (snapshot.hasError)
+          if (snapshot.hasError) {
             return const Center(child: Text('Unable to load audit logs.'));
-          if (!snapshot.hasData)
+          }
+          if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
+          }
           final all = snapshot.data!.docs;
           final actions = <String>{
             'All actions',

@@ -50,10 +50,12 @@ class ProductGrid extends StatelessWidget {
       {super.key,
       required this.itemCount,
       required this.itemBuilder,
-      this.scrollable = false});
+      this.scrollable = false,
+      this.padding = const EdgeInsets.only(bottom: 12)});
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
   final bool scrollable;
+  final EdgeInsetsGeometry padding;
   @override
   Widget build(BuildContext context) =>
       LayoutBuilder(builder: (context, constraints) {
@@ -70,7 +72,7 @@ class ProductGrid extends StatelessWidget {
             primary: false,
             shrinkWrap: !scrollable,
             physics: scrollable ? null : const NeverScrollableScrollPhysics(),
-            padding: const EdgeInsets.only(bottom: 12),
+            padding: padding,
             itemCount: itemCount,
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: columns,

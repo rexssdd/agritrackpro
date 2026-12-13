@@ -17,6 +17,9 @@ class WorkspaceRepo extends Fake implements StoreRepository {
   @override
   Stream<List<Sale>> watchReceipts() => Stream.value([]);
   @override
+  Stream<DocumentSnapshot<Map<String, dynamic>>> watchStoreHours() =>
+      const Stream.empty();
+  @override
   Stream<List<CustomerOrder>> watchCustomerOrders() => Stream.value([]);
   @override
   Stream<List<Expense>> watchExpenses() => Stream.value([]);

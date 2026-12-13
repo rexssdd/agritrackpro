@@ -169,7 +169,9 @@ class _OrdersViewState extends State<OrdersView> {
                           orderId: order.id,
                           customer: widget.customer,
                           owner: widget.owner &&
-                              order.businessOwnerId == widget.repo.uid))),
+                              (order.businessOwnerId == widget.repo.uid ||
+                                  (order.paymentMethod == 'Cash' &&
+                                      order.businessOwnerId.isEmpty))))),
             )),
         ]);
       });

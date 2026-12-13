@@ -73,7 +73,11 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
       if (upload != null) {
         if (!mounted) return;
         setState(() => uploading = true);
-        uploadedUrl = await upload(file);
+        try {
+          uploadedUrl = await upload(file).timeout(const Duration(seconds: 20));
+        } catch (_) {
+          // A validated, resized photo can also be saved with the product.
+        }
       }
       if (mounted) {
         setState(() {
@@ -83,11 +87,9 @@ class _ProductFormDialogState extends State<ProductFormDialog> {
       }
     } catch (exception) {
       if (mounted) {
-        setState(() => error = uploading
-            ? 'Unable to upload this photo. Check your connection and try again.'
-            : exception is FormatException
-                ? exception.message
-                : 'Unable to open this photo. Allow photo access and choose a JPG or PNG image.');
+        setState(() => error = exception is FormatException
+            ? exception.message
+            : 'Unable to open this photo. Allow photo access and choose a JPG or PNG image.');
       }
     } finally {
       if (mounted) {

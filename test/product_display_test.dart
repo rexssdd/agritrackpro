@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:agritrack_pro/app/theme.dart';
@@ -11,7 +12,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Product product({String image = ''}) => Product(
+Product product({String image = '', bool active = true}) => Product(
     id: 'seeds',
     name: 'Corn seeds for the next growing season',
     description:
@@ -22,6 +23,7 @@ Product product({String image = ''}) => Product(
     cost: 100,
     stock: 2,
     reorderLevel: 1,
+    active: active,
     imageBase64: image);
 
 class ProductDisplayRepo extends Fake implements StoreRepository {
@@ -35,8 +37,26 @@ class ProductDisplayRepo extends Fake implements StoreRepository {
       Stream.value(_StoreHoursDocument());
 
   @override
+  Stream<DocumentSnapshot<Map<String, dynamic>>> watchGcashSettings() =>
+      const Stream.empty();
+
+  @override
   Future<void> adjustStock(Product product, int delta, String reason) async {
     adjustments.add((product.id, delta, reason));
+  }
+}
+
+class _ArchivedInventoryRepo extends ProductDisplayRepo {
+  final listings = StreamController<List<Product>>();
+  final restored = <String>[];
+
+  @override
+  Stream<List<Product>> watchProducts() => listings.stream;
+
+  @override
+  Future<void> unarchiveProduct(String id) async {
+    restored.add(id);
+    listings.add([product()]);
   }
 }
 
@@ -82,6 +102,7 @@ void main() {
       final imageSize = tester.getSize(find.byType(ProductImagePlaceholder));
       expect(imageSize.width, greaterThanOrEqualTo(150));
       final add = find.byTooltip('Increase quantity');
+      expect(find.byTooltip('Review cart'), findsNothing);
       await tester.ensureVisible(add);
       await tester.pumpAndSettle();
       await tester.tap(add);
@@ -93,11 +114,17 @@ void main() {
               .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.add))
               .onPressed,
           isNull);
-      expect(find.text('Review cart (2 items)'), findsOneWidget);
+      expect(find.text('Cart · 2 items'), findsOneWidget);
       await tester.tap(find.byTooltip('Decrease quantity'));
       await tester.pumpAndSettle();
-      expect(find.text('Review cart (1 items)'), findsOneWidget);
-      expect(tester.takeException(), isNull);
+      expect(find.text('Cart · 1 item'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'no matches');
+      await tester.pumpAndSettle();
+      expect(find.text('Cart · 1 item'), findsOneWidget);
+      await tester.tap(find.text('Cart · 1 item'));
+      await tester.pumpAndSettle();
+      expect(find.text('Review your order'), findsOneWidget);
+      expect(find.textContaining('Total:'), findsOneWidget);
     });
   }
 
@@ -115,6 +142,42 @@ void main() {
     expect(find.text('Adjust stock'), findsOneWidget);
     expect(find.text('Archive product'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('only the owner can browse and unarchive products',
+      (tester) async {
+    final owner = _ArchivedInventoryRepo();
+    final staff = _ArchivedInventoryRepo();
+    addTearDown(owner.listings.close);
+    addTearDown(staff.listings.close);
+    await tester.pumpWidget(MaterialApp(
+        home: InventoryView(
+            key: const ValueKey('staff'),
+            repo: staff,
+            isOwner: false,
+            canEditProducts: true)));
+    staff.listings.add([product(active: false)]);
+    await tester.pumpAndSettle();
+    expect(find.text('Archived'), findsNothing);
+    expect(find.byType(ProductCard), findsNothing);
+
+    await tester.pumpWidget(MaterialApp(
+        home: InventoryView(
+            key: const ValueKey('owner'), repo: owner, isOwner: true)));
+    owner.listings.add([product(active: false)]);
+    await tester.pumpAndSettle();
+    expect(find.byType(ProductCard), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Archived'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Product actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Unarchive product'));
+    await tester.pumpAndSettle();
+    expect(owner.restored, ['seeds']);
+    expect(find.byType(ProductCard), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'All'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProductCard), findsOneWidget);
   });
 
   testWidgets('stock adjustment validates inputs and retains them from preview',

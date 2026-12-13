@@ -59,5 +59,6 @@ class DashboardSummary {
   late final List<Product> lowStock;
   late final int activeProducts;
   double todaySales = 0, revenue = 0, cost = 0, spend = 0;
+  bool get hasCompleteCosts => monthSales.every((sale) => sale.costRecorded);
   double get netProfit => revenue - cost - spend;
 }

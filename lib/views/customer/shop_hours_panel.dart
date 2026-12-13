@@ -48,7 +48,7 @@ class _ShopHoursPanelState extends State<ShopHoursPanel> {
           }
 
           // Keep Philippine wall-clock fields independent of the device timezone.
-          final now = widget.now().toUtc().add(const Duration(hours: 8));
+          final now = StoreHours.philippineTime(widget.now());
           if (hours.isOpen(now)) {
             final closing = hours.forDate(now)['close'] as String;
             final closeTime = DateFormat('HH:mm').parseUtc(closing);
@@ -64,12 +64,13 @@ class _ShopHoursPanelState extends State<ShopHoursPanel> {
             next == null
                 ? 'Pickup and delivery times are unavailable.'
                 : 'Reopens ${DateFormat('EEE, MMM d').add_jm().format(next)} Philippine time',
+            StoreHours.closedOrderMessage,
           );
         },
       );
 
   Widget _status(BuildContext context, IconData icon, String title,
-      [String? detail]) {
+      [String? detail, String? notice]) {
     final theme = Theme.of(context);
     return Semantics(
       container: true,
@@ -91,6 +92,8 @@ class _ShopHoursPanelState extends State<ShopHoursPanel> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(title, style: theme.textTheme.titleSmall),
+                    if (notice != null)
+                      Text(notice, style: theme.textTheme.bodySmall),
                     if (detail != null)
                       Text(detail, style: theme.textTheme.bodySmall),
                   ],

@@ -124,11 +124,20 @@ class _GcashSettingsViewState extends State<GcashSettingsView> {
                             SwitchListTile(
                                 contentPadding: EdgeInsets.zero,
                                 title: const Text('Enable GCash payments'),
+                                subtitle: Text(enabled
+                                    ? 'Available after you save these settings'
+                                    : 'Unavailable for new orders'),
                                 value: enabled,
                                 onChanged: saving
                                     ? null
-                                    : (value) =>
-                                        setState(() => enabled = value)),
+                                    : (value) {
+                                        if (value && image.isEmpty) {
+                                          message(
+                                              'Upload your GCash QR before enabling payments.');
+                                          return;
+                                        }
+                                        setState(() => enabled = value);
+                                      }),
                             const SizedBox(height: 16),
                             field(business, 'Business or farm name'),
                             field(owner, "Owner's name"),

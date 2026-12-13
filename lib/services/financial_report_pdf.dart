@@ -23,6 +23,7 @@ class FinancialReportPdf {
         .asUint8List(logoData.offsetInBytes, logoData.lengthInBytes));
     const green = PdfColor.fromInt(0xff166534);
     final revenue = sales.fold<double>(0, (total, sale) => total + sale.total);
+    final hasCosts = sales.every((sale) => sale.costRecorded);
     final cost = sales.fold<double>(0, (total, sale) => total + sale.cost);
     final expensesTotal =
         expenses.fold<double>(0, (total, expense) => total + expense.amount);
@@ -107,10 +108,13 @@ class FinancialReportPdf {
             headers: ['Metric', 'Amount'],
             data: [
               ['Revenue', peso(revenue)],
-              ['Cost of goods', peso(cost)],
+              ['Cost of goods', hasCosts ? peso(cost) : 'Unavailable'],
               ['Operating expenses', peso(expensesTotal)],
-              ['Gross profit', peso(revenue - cost)],
-              ['Estimated net profit', peso(netProfit)],
+              ['Gross profit', hasCosts ? peso(revenue - cost) : 'Unavailable'],
+              [
+                'Estimated net profit',
+                hasCosts ? peso(netProfit) : 'Unavailable'
+              ],
             ],
             headerStyle: pw.TextStyle(
                 color: PdfColors.white, fontWeight: pw.FontWeight.bold),

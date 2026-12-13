@@ -17,6 +17,7 @@ class GcashPaymentPanel extends StatefulWidget {
 class _GcashPaymentPanelState extends State<GcashPaymentPanel> {
   final form = GlobalKey<FormState>();
   final reference = TextEditingController();
+  final amount = TextEditingController();
   late final instructions =
       widget.repo.watchPaymentInstructions(widget.order.id);
   String image = '';
@@ -25,6 +26,7 @@ class _GcashPaymentPanelState extends State<GcashPaymentPanel> {
   @override
   void dispose() {
     reference.dispose();
+    amount.dispose();
     super.dispose();
   }
 
@@ -53,7 +55,7 @@ class _GcashPaymentPanelState extends State<GcashPaymentPanel> {
     try {
       await widget.repo.submitGcashPayment(
           widget.order.id, reference.text.trim(), image,
-          requestId: requestId!);
+          requestId: requestId!, amount: double.parse(amount.text.trim()));
       if (mounted) message('Payment submitted. Pending owner verification.');
     } catch (error) {
       if (mounted) {
@@ -81,7 +83,7 @@ class _GcashPaymentPanelState extends State<GcashPaymentPanel> {
                         style: Theme.of(context).textTheme.titleLarge),
                     const SizedBox(height: 12),
                     const Text(
-                        '1. Save or scan the QR below in your GCash app.\n2. Pay the exact amount and check the receiving account.\n3. Return here, upload your successful transaction screenshot, and submit its reference number.'),
+                        '1. Save or scan the QR below in your GCash app.\n2. Pay the exact amount and check the receiving account.\n3. Enter the amount and reference number, then upload your successful transaction screenshot.'),
                     const SizedBox(height: 16),
                     StreamBuilder(
                         stream: instructions,
@@ -153,6 +155,24 @@ class _GcashPaymentPanelState extends State<GcashPaymentPanel> {
                                 (value ?? '').replaceAll(RegExp(r'[\s-]'), ''))
                             ? null
                             : 'Enter the numeric reference (10–32 digits)'),
+                    TextFormField(
+                        controller: amount,
+                        enabled: !busy && !locked,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration:
+                            const InputDecoration(labelText: 'Amount paid (₱)'),
+                        validator: (value) {
+                          final paid = double.tryParse(value?.trim() ?? '');
+                          if (paid == null || !paid.isFinite || paid <= 0) {
+                            return 'Enter the amount paid';
+                          }
+                          if ((paid * 100).roundToDouble() !=
+                              (widget.order.total * 100).roundToDouble()) {
+                            return 'Enter the exact amount shown on the order';
+                          }
+                          return null;
+                        }),
                     const Text(
                         'Only the owner can verify payment. Never send passwords, OTPs, or MPINs.'),
                     const SizedBox(height: 16),

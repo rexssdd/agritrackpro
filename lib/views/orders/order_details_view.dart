@@ -195,8 +195,18 @@ class _OrderDetailsViewState extends State<OrderDetailsView> {
                                       busy ? null : () => verify(order, false),
                                   child: const Text('Reject Payment')),
                             ]))),
+              if (widget.owner &&
+                  order.paymentMethod == 'Cash' &&
+                  order.status == 'pending')
+                FilledButton(
+                    onPressed: busy
+                        ? null
+                        : () => run('approve-cash',
+                            (_) => widget.repo.approveCashOrder(order.id)),
+                    child: const Text('Approve order')),
               if (!widget.customer &&
                   order.paymentMethod == 'Cash' &&
+                  order.status == 'approved' &&
                   order.paymentStatus != 'paid')
                 FilledButton(
                     onPressed: busy
@@ -293,6 +303,9 @@ class _PaymentProofCardState extends State<PaymentProofCard> {
                     children: [
                       Text('Payment proof',
                           style: Theme.of(context).textTheme.titleLarge),
+                      if (snapshot.data!['amount'] is num)
+                        Text(
+                            'Reported amount: ${peso(n(snapshot.data!['amount']).toDouble())}'),
                       const SizedBox(height: 12),
                       PaymentImage(image, height: 320),
                       TextButton.icon(

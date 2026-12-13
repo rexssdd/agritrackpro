@@ -57,6 +57,7 @@ class Product {
 class Sale {
   final String id, method, customer, cashierId, paymentReference;
   final double total, cost, amountPaid;
+  final bool costRecorded;
   final DateTime createdAt;
   final List<dynamic> items;
   Sale(this.id, Map<String, dynamic> m)
@@ -66,6 +67,7 @@ class Sale {
         cashierId = m['cashierId'] ?? '',
         total = n(m['total']).toDouble(),
         cost = n(m['cost']).toDouble(),
+        costRecorded = m['costRecorded'] != false,
         amountPaid = n(m['amountPaid']).toDouble(),
         createdAt = date(m['createdAt']),
         items = m['items'] ?? [];
@@ -83,6 +85,12 @@ class Expense {
 }
 
 class StoreHours {
+  static const closedOrderMessage =
+      'Your order will be processed during open store hours.';
+
+  static DateTime philippineTime(DateTime time) =>
+      time.toUtc().add(const Duration(hours: 8));
+
   final bool enabled;
   final Map<String, Map<String, dynamic>> weekly;
   final Map<String, Map<String, dynamic>> specialDates;

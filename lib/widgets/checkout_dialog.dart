@@ -1,13 +1,23 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import '../models/entities.dart';
+import '../models/payment_models.dart';
 import '../services/store_repository.dart';
 import '../utils/formatters.dart';
 import 'feedback.dart';
 import 'product_card.dart';
 
 class CheckoutDialog extends StatefulWidget {
-  const CheckoutDialog({super.key, required this.repo, required this.cart});
+  const CheckoutDialog({
+    super.key,
+    required this.repo,
+    required this.cart,
+    this.now = DateTime.now,
+  });
   final StoreRepository repo;
   final List<CartLine> cart;
+  final DateTime Function() now;
   @override
   State<CheckoutDialog> createState() => _CheckoutDialogState();
 }
@@ -16,16 +26,30 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
   final form = GlobalKey<FormState>();
   final name = TextEditingController(), address = TextEditingController();
   late final settings = widget.repo.watchGcashSettings();
+  late final hours = widget.repo.watchStoreHours().map(StoreHours.fromDoc);
+  late final Timer _clock;
   String delivery = 'Pickup', payment = 'Cash';
   String? requestId;
   bool busy = false, locked = false;
   String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    _clock =
+        Timer.periodic(const Duration(seconds: 30), (_) => setState(() {}));
+  }
+
   @override
   void dispose() {
+    _clock.cancel();
     name.dispose();
     address.dispose();
     super.dispose();
   }
+
+  bool _isOpen(StoreHours hours) =>
+      hours.isOpen(StoreHours.philippineTime(widget.now()));
 
   Future<void> submit() async {
     if (!form.currentState!.validate()) return;
@@ -56,7 +80,36 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
+  Widget build(BuildContext context) => StreamBuilder<StoreHours>(
+        stream: hours,
+        builder: (context, snapshot) {
+          final storeHours = snapshot.data;
+          final status = snapshot.hasError
+              ? 'Store hours unavailable'
+              : storeHours == null
+                  ? 'Checking store hours'
+                  : null;
+          final orderLimit = widget.cart.length >
+                  StoreRepository.maxCashOrderProducts
+              ? 'Orders can contain up to ${StoreRepository.maxCashOrderProducts} different products. Remove an item from your cart.'
+              : null;
+          final closed = storeHours != null && !_isOpen(storeHours);
+          return StreamBuilder(
+            stream: settings,
+            builder: (context, snapshot) {
+              final available = !snapshot.hasError &&
+                  GcashSettings(snapshot.data?.data() ?? {}).available;
+              final paymentStatus = payment == 'GCash' && !available && !locked
+                  ? 'GCash is unavailable. Choose Cash to continue.'
+                  : null;
+              return _dialog(
+                  status ?? orderLimit ?? paymentStatus, closed, available);
+            },
+          );
+        },
+      );
+
+  Widget _dialog(String? status, bool closed, bool available) => PopScope(
       canPop: !busy,
       child: AlertDialog(
         title: const Text('Review your order'),
@@ -80,6 +133,14 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
                           style: Theme.of(context).textTheme.titleLarge),
                       const Text(
                           'The server validates current prices and stock when you place the order.'),
+                      if (closed)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 12),
+                          child: Text(StoreHours.closedOrderMessage),
+                        ),
+                      if (payment == 'Cash')
+                        const Text(
+                            'Your order stays pending until the owner approves it.'),
                       const SizedBox(height: 16),
                       TextFormField(
                           controller: name,
@@ -92,6 +153,7 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
                               : null),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
+                          isExpanded: true,
                           initialValue: delivery,
                           decoration:
                               const InputDecoration(labelText: 'Fulfillment'),
@@ -118,52 +180,43 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
                                     ? 'Enter your delivery address'
                                     : null)),
                       const SizedBox(height: 12),
-                      StreamBuilder(
-                          stream: settings,
-                          builder: (context, snapshot) {
-                            final available =
-                                snapshot.data?.data()?['enabled'] == true;
-                            return Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  DropdownButtonFormField<String>(
-                                      initialValue: payment,
-                                      decoration: const InputDecoration(
-                                          labelText: 'Payment method'),
-                                      items: [
-                                        const DropdownMenuItem(
-                                            value: 'Cash', child: Text('Cash')),
-                                        DropdownMenuItem(
-                                            value: 'GCash',
-                                            enabled: available,
-                                            child: Text(available
-                                                ? 'GCash'
-                                                : 'GCash (unavailable)'))
-                                      ],
-                                      onChanged: locked
-                                          ? null
-                                          : (v) =>
-                                              setState(() => payment = v!)),
-                                  if (payment == 'GCash')
-                                    const Padding(
-                                        padding: EdgeInsets.only(top: 12),
-                                        child: Text(
-                                            'Continue to the owner’s QR code. Pay in your GCash app, then upload proof for owner verification.')),
-                                ]);
-                          }),
-                      if (error != null)
+                      DropdownButtonFormField<String>(
+                          isExpanded: true,
+                          initialValue: payment,
+                          decoration: const InputDecoration(
+                              labelText: 'Payment method'),
+                          items: [
+                            const DropdownMenuItem(
+                                value: 'Cash', child: Text('Cash')),
+                            DropdownMenuItem(
+                                value: 'GCash',
+                                enabled: available,
+                                child: Text(available
+                                    ? 'GCash'
+                                    : 'GCash (unavailable)'))
+                          ],
+                          onChanged: locked
+                              ? null
+                              : (v) => setState(() => payment = v!)),
+                      if (payment == 'GCash')
+                        const Padding(
+                            padding: EdgeInsets.only(top: 12),
+                            child: Text(
+                                'Continue to the owner’s QR code. Pay in your GCash app, then upload proof for owner verification.')),
+                      if (status != null || error != null)
                         Padding(
                             padding: const EdgeInsets.only(top: 12),
-                            child: Text(locked
-                                ? '$error\nRetry uses the same order request.'
-                                : error!)),
+                            child: Text(status ??
+                                (locked
+                                    ? '$error\nRetry uses the same order request.'
+                                    : error!))),
                     ])))),
         actions: [
           TextButton(
               onPressed: busy ? null : () => Navigator.pop(context),
               child: const Text('Cancel')),
           FilledButton(
-              onPressed: busy ? null : submit,
+              onPressed: busy || status != null ? null : submit,
               child: Text(busy
                   ? 'Placing order…'
                   : locked

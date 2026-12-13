@@ -124,6 +124,9 @@ class ReportsViewState extends State<ReportsView> {
                 final expenses =
                     es.data!.where((x) => matches(x.createdAt)).toList();
                 final priorSales = pss.data!;
+                final hasCosts = sales.every((sale) => sale.costRecorded);
+                final priorHasCosts =
+                    priorSales.every((sale) => sale.costRecorded);
                 final priorExpenses = pes.data!;
                 _currentSales = sales;
                 _currentExpenses = expenses;
@@ -195,12 +198,18 @@ class ReportsViewState extends State<ReportsView> {
                   const SizedBox(height: 16),
                   _comparisonTable(context, [
                     ('Revenue', revenue, priorRevenue),
-                    ('Cost of goods', cogs, priorCogs),
+                    (
+                      'Cost of goods',
+                      hasCosts ? cogs : null,
+                      priorHasCosts ? priorCogs : null
+                    ),
                     ('Expenses', spend, priorSpend),
                     (
                       'Net profit',
-                      profit,
-                      priorRevenue - priorCogs - priorSpend
+                      hasCosts ? profit : null,
+                      priorHasCosts
+                          ? priorRevenue - priorCogs - priorSpend
+                          : null
                     ),
                     (
                       'Transactions',
@@ -216,7 +225,7 @@ class ReportsViewState extends State<ReportsView> {
                         icon: Icons.payments),
                     AgriMetricCard(
                         title: 'Cost of goods',
-                        value: peso(cogs),
+                        value: hasCosts ? peso(cogs) : 'Unavailable',
                         icon: Icons.shopping_bag),
                     AgriMetricCard(
                         title: 'Expenses',
@@ -224,15 +233,19 @@ class ReportsViewState extends State<ReportsView> {
                         icon: Icons.receipt_long),
                     AgriMetricCard(
                         title: 'Estimated net profit',
-                        value: peso(profit),
+                        value: hasCosts ? peso(profit) : 'Unavailable',
                         icon: Icons.savings)
                   ]),
                   const SizedBox(height: 14),
                   Text('${sales.length} completed transactions',
                       style: Theme.of(context).textTheme.titleMedium),
-                  const Text(
-                      'Figures are operational estimates based on recorded sales, product costs, and expenses.',
-                      style: TextStyle(color: Colors.black54, fontSize: 12)),
+                  if (!hasCosts)
+                    const Text(
+                        'Purchase costs are unavailable for some sales in this period.')
+                  else
+                    const Text(
+                        'Figures are operational estimates based on recorded sales, product costs, and expenses.',
+                        style: TextStyle(color: Colors.black54, fontSize: 12)),
                 ]);
               },
             ),
@@ -241,7 +254,7 @@ class ReportsViewState extends State<ReportsView> {
       );
 
   Widget _comparisonTable(
-          BuildContext context, List<(String, double, double)> rows) =>
+          BuildContext context, List<(String, double?, double?)> rows) =>
       Card(
           child: Padding(
               padding: const EdgeInsets.all(16),
@@ -275,21 +288,26 @@ class ReportsViewState extends State<ReportsView> {
                               child: Text(row.$1)),
                           Padding(
                               padding: const EdgeInsets.all(6),
-                              child: Text(row.$1 == 'Transactions'
-                                  ? row.$2.toInt().toString()
-                                  : peso(row.$2))),
+                              child: Text(_metric(row.$1, row.$2))),
                           Padding(
                               padding: const EdgeInsets.all(6),
-                              child: Text(row.$1 == 'Transactions'
-                                  ? row.$3.toInt().toString()
-                                  : peso(row.$3))),
+                              child: Text(_metric(row.$1, row.$3))),
                           Padding(
                               padding: const EdgeInsets.all(6),
                               child: Text(_change(row.$2, row.$3)))
                         ])
                     ])
                   ])));
-  String _change(double current, double previous) => previous == 0
-      ? (current == 0 ? '—' : 'New')
-      : '${((current - previous) / previous * 100).toStringAsFixed(1)}%';
+  String _metric(String name, double? value) => value == null
+      ? 'Unavailable'
+      : name == 'Transactions'
+          ? value.toInt().toString()
+          : peso(value);
+
+  String _change(double? current, double? previous) => current == null ||
+          previous == null
+      ? '—'
+      : previous == 0
+          ? (current == 0 ? '—' : 'New')
+          : '${((current - previous) / previous * 100).toStringAsFixed(1)}%';
 }

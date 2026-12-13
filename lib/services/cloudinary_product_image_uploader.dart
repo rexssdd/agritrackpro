@@ -8,7 +8,7 @@ class CloudinaryProductImageUploader {
   CloudinaryProductImageUploader({http.Client? client})
       : _client = client ?? http.Client();
 
-  static const cloudName = 'agritrackPro';
+  static const cloudName = 'a78gezpf';
   static const uploadPreset = 'agritrackPro';
   static const folder = 'agritrackPro/products';
   final http.Client _client;
@@ -20,7 +20,7 @@ class CloudinaryProductImageUploader {
       Uri.parse('https://api.cloudinary.com/v1_1/$cloudName/image/upload'),
     )
       ..fields['upload_preset'] = uploadPreset
-      ..fields['folder'] = folder
+      ..fields['asset_folder'] = folder
       ..files.add(
           http.MultipartFile.fromBytes('file', bytes, filename: file.name));
     final uploaded = await _client.send(request);

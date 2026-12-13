@@ -88,7 +88,9 @@ exports.storeOperation = onCall({region: 'us-central1', timeoutSeconds: 120}, as
         const orderDoc = await tx.get(orderRef);
         const order = orderDoc.data();
         v.requireValue(order?.paymentMethod !== 'GCash', 'GCash orders require owner verification of submitted payment evidence');
-        v.requireValue(orderDoc.exists && order.status === 'pending', 'Order is no longer pending');
+        v.requireValue(orderDoc.exists && order.status === 'approved', 'The owner must approve this order first');
+        const hours = (await tx.get(db.collection('store_settings').doc('hours'))).data();
+        v.requireValue(!payments.orderSchedule(hours).closed, 'Store is closed');
         const lines = order.items.map(item => ({productId: v.id(item.productId), quantity: item.quantity}));
         const refs = lines.map(l => db.collection('products').doc(l.productId));
         const docs = await tx.getAll(...refs);
@@ -110,6 +112,8 @@ exports.storeOperation = onCall({region: 'us-central1', timeoutSeconds: 120}, as
         tx.update(orderRef, {status: 'confirmed', paymentStatus: 'paid', orderStatus: 'completed', saleId, receiptId: saleId, confirmedBy: uid, confirmedAt: now(), updatedAt: now()});
         result = {id: saleId};
       } else if (input.action === 'checkout') {
+        const hours = (await tx.get(db.collection('store_settings').doc('hours'))).data();
+        v.requireValue(!payments.orderSchedule(hours).closed, 'Store is closed');
         const lines = input.items;
         v.requireValue(Array.isArray(lines) && lines.length > 0 && lines.length <= 100, 'Invalid cart');
         const refs = lines.map(l => db.collection('products').doc(v.id(l.productId)));
@@ -143,6 +147,8 @@ exports.storeOperation = onCall({region: 'us-central1', timeoutSeconds: 120}, as
         const p = v.product(input.product ?? {});
         const ref = db.collection('products').doc(input.id ? v.id(input.id) : requestId);
         const old = await tx.get(ref);
+        v.requireValue(!old.exists || old.data().active !== false || !p.active || role === 'owner',
+          'Only the owner can unarchive products');
         if (old.exists) p.stock = old.data().stock;
         if (role !== 'owner') p.cost = old.exists ? old.data().cost : 0;
         const record = {...p, costConfirmed: role === 'owner' || (old.exists && old.data().costConfirmed !== false), updatedAt: now()};

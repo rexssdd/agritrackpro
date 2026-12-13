@@ -21,46 +21,83 @@ class _StoreHoursViewState extends State<StoreHoursView> {
     'Friday',
     'Saturday'
   ];
-  final open = List.generate(7, (_) => TextEditingController(text: '08:00'));
-  final close = List.generate(7, (_) => TextEditingController(text: '17:00'));
+  final open = List.filled(7, const TimeOfDay(hour: 8, minute: 0));
+  final close = List.filled(7, const TimeOfDay(hour: 17, minute: 0));
   final closed = List<bool>.filled(7, false);
+  late final _hoursStream = widget.repo.watchStoreHours();
+  static final _timeFormat = RegExp(r'^([01][0-9]|2[0-3]):([0-5][0-9])$');
   bool enabled = true, saving = false, loaded = false;
 
-  @override
-  void dispose() {
-    for (final c in [...open, ...close]) c.dispose();
-    super.dispose();
+  TimeOfDay _readTime(Object? value, TimeOfDay fallback) {
+    if (value is! String) return fallback;
+    final match = _timeFormat.firstMatch(value.trim().padLeft(5, '0'));
+    if (match == null) return fallback;
+    return TimeOfDay(hour: int.parse(match[1]!), minute: int.parse(match[2]!));
   }
 
-  void _load(DocumentSnapshotLike snapshot) {
-    if (loaded) return;
+  String _storedTime(TimeOfDay time) =>
+      '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+
+  Widget _timeButton(
+      String label, List<TimeOfDay> times, int day, bool canEdit) {
+    final time = times[day];
+    final display = MaterialLocalizations.of(context)
+        .formatTimeOfDay(time, alwaysUse24HourFormat: false);
+    return OutlinedButton(
+      onPressed: canEdit
+          ? () async {
+              final selected = await showTimePicker(
+                context: context,
+                initialTime: time,
+                helpText: '${names[day]} · $label',
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(alwaysUse24HourFormat: false),
+                  child: child!,
+                ),
+              );
+              if (mounted && selected != null) {
+                setState(() => times[day] = selected);
+              }
+            }
+          : null,
+      child: Text('$label $display'),
+    );
+  }
+
+  void _load(StoreHours hours) {
     loaded = true;
-    final data = snapshot.data;
-    if (data == null) return;
-    enabled = data['enabled'] != false;
-    final weekly = data['weekly'];
-    if (weekly is Map)
-      for (var i = 0; i < 7; i++) {
-        final day = weekly['$i'];
-        if (day is Map) {
-          open[i].text = day['open'] ?? open[i].text;
-          close[i].text = day['close'] ?? close[i].text;
-          closed[i] = day['closed'] == true;
-        }
-      }
+    enabled = hours.enabled;
+    for (var i = 0; i < 7; i++) {
+      final day = hours.weekly['$i'];
+      if (day == null) continue;
+      open[i] = _readTime(day['open'], open[i]);
+      close[i] = _readTime(day['close'], close[i]);
+      closed[i] = day['closed'] == true;
+    }
   }
 
   Future<void> _save() async {
+    final weekly = <String, Map<String, dynamic>>{};
+    for (var i = 0; i < 7; i++) {
+      final opening = _storedTime(open[i]);
+      final closing = _storedTime(close[i]);
+      if (!closed[i] && opening.compareTo(closing) >= 0) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(
+            '${names[i]}: Closing time must be after opening time.',
+          ),
+        ));
+        return;
+      }
+      weekly['$i'] = {'open': opening, 'close': closing, 'closed': closed[i]};
+    }
     setState(() => saving = true);
     try {
-      await widget.repo.saveStoreHours(StoreHours(enabled: enabled, weekly: {
-        for (var i = 0; i < 7; i++)
-          '$i': {
-            'open': open[i].text.trim(),
-            'close': close[i].text.trim(),
-            'closed': closed[i]
-          }
-      }));
+      await widget.repo.saveStoreHours(StoreHours(
+        enabled: enabled,
+        weekly: weekly,
+      ));
       if (mounted)
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Store hours saved.')));
@@ -73,55 +110,54 @@ class _StoreHoursViewState extends State<StoreHoursView> {
 
   @override
   Widget build(BuildContext context) => StreamBuilder(
-      stream: widget.repo.watchStoreHours(),
+      stream: _hoursStream,
       builder: (context, snapshot) {
         final data = snapshot.data;
-        if (data != null) _load(DocumentSnapshotLike(data.data()));
+        if (data != null && !loaded) _load(StoreHours.fromDoc(data));
+        final canEdit = loaded && !saving;
         return ListView(padding: const EdgeInsets.all(16), children: [
           const AgriPageHeader(
               title: 'Store hours',
               subtitle:
                   'Only the owner can decide when orders are available for pickup or delivery.',
               icon: Icons.schedule),
+          if (!loaded)
+            Text(snapshot.hasError
+                ? 'Could not load store hours.'
+                : 'Loading store hours…'),
           SwitchListTile(
               title: const Text('Store accepts orders'),
               value: enabled,
-              onChanged: (v) => setState(() => enabled = v)),
+              onChanged: canEdit ? (v) => setState(() => enabled = v) : null),
           for (var i = 0; i < 7; i++)
             Card(
                 child: Padding(
                     padding: const EdgeInsets.all(12),
-                    child: Row(children: [
-                      Expanded(child: Text(names[i])),
-                      SizedBox(
-                          width: 82,
-                          child: TextField(
-                              controller: open[i],
-                              decoration:
-                                  const InputDecoration(labelText: 'Opens'))),
-                      const SizedBox(width: 8),
-                      SizedBox(
-                          width: 82,
-                          child: TextField(
-                              controller: close[i],
-                              decoration:
-                                  const InputDecoration(labelText: 'Closes'))),
-                      Checkbox(
-                          value: closed[i],
-                          onChanged: (v) =>
-                              setState(() => closed[i] = v ?? false)),
-                      const Text('Closed')
-                    ]))),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(children: [
+                            Expanded(child: Text(names[i])),
+                            Checkbox(
+                                value: closed[i],
+                                onChanged: canEdit
+                                    ? (v) =>
+                                        setState(() => closed[i] = v ?? false)
+                                    : null),
+                            const Text('Closed'),
+                          ]),
+                          Wrap(spacing: 8, children: [
+                            _timeButton(
+                                'Opens', open, i, canEdit && !closed[i]),
+                            _timeButton(
+                                'Closes', close, i, canEdit && !closed[i]),
+                          ]),
+                        ]))),
           const SizedBox(height: 12),
           FilledButton.icon(
-              onPressed: saving ? null : _save,
+              onPressed: canEdit ? _save : null,
               icon: const Icon(Icons.save),
               label: Text(saving ? 'Saving...' : 'Save store hours')),
         ]);
       });
-}
-
-class DocumentSnapshotLike {
-  const DocumentSnapshotLike(this.data);
-  final Map<String, dynamic>? data;
 }

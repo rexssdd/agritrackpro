@@ -56,9 +56,9 @@ function orderSchedule(hours, now = Date.now()) {
       if (opening > now) availableAt = new Date(opening);
     }
   }
-  const scheduleMessage = closed && availableAt
-    ? `The store is closed. Your order may be picked up or delivered on ${new Date(availableAt.getTime() + offset).toISOString().slice(0, 16).replace('T', ' ')} (Philippine time).`
-    : '';
+  const scheduleMessage = !closed ? '' : availableAt
+    ? `Your order will be processed during open store hours. Estimated pickup or delivery is ${new Date(availableAt.getTime() + offset).toISOString().slice(0, 16).replace('T', ' ')} (Philippine time).`
+    : 'Your order will be processed during open store hours.';
   return {closed, availableAt, scheduleMessage};
 }
 
@@ -84,6 +84,7 @@ async function execute({tx, db, uid, input, profile, requestId, now}) {
   if (action === 'createOrder') {
     const settings = (await tx.get(ref('store_settings/gcash'))).data();
     const hours = (await tx.get(ref('store_settings/hours'))).data();
+    const {closed, availableAt, scheduleMessage} = orderSchedule(hours);
     const method = input.paymentMethod;
     requireValue(['Cash', 'GCash'].includes(method), 'Invalid payment method');
     requireValue(['Pickup', 'Cash on delivery'].includes(input.deliveryMode), 'Invalid delivery mode');
@@ -99,11 +100,11 @@ async function execute({tx, db, uid, input, profile, requestId, now}) {
     const address = v.text(input.address ?? '', 500);
     requireValue(input.deliveryMode === 'Pickup' || address, 'Enter the delivery address');
     const id = `${uid}_${requestId}`;
-    const {closed, availableAt, scheduleMessage} = orderSchedule(hours);
     tx.create(ref(`customer_orders/${id}`), {customerId: uid, customerName,
       customerEmail: profile.email ?? '', address, items: sale.items.map(({unitCost, ...item}) => item),
       total: sale.total, deliveryMode: input.deliveryMode, paymentMethod: method,
-      paymentReference: '', paymentStatus: 'pending', orderStatus: 'pending_payment', status: 'pending',
+      paymentReference: '', paymentStatus: 'pending',
+      orderStatus: method === 'Cash' ? 'pending_approval' : 'pending_payment', status: 'pending',
       businessOwnerId: settings?.ownerId ?? '', businessName: settings?.businessName ?? '',
       ownerName: settings?.ownerName ?? '', receivingAccount: method === 'GCash' ? settings.mobileNumber : '',
       accountName: method === 'GCash' ? settings.accountName : '', storeClosedAtOrder: closed,

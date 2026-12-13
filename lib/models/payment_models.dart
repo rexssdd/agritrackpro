@@ -7,6 +7,8 @@ String paymentLabel(String status) => switch (status) {
       _ => 'Pending Payment',
     };
 String orderLabel(String status) => switch (status) {
+      'pending_approval' => 'Pending owner approval',
+      'approved' => 'Approved',
       'awaiting_payment_verification' => 'Awaiting Payment Verification',
       'payment_confirmed' => 'Payment Confirmed',
       'processing' => 'Processing',
@@ -23,6 +25,12 @@ class GcashSettings {
       ownerName,
       ownerId;
   final bool enabled;
+  bool get available =>
+      enabled &&
+      imageBase64.isNotEmpty &&
+      ownerId.isNotEmpty &&
+      accountName.isNotEmpty &&
+      mobileNumber.isNotEmpty;
   GcashSettings(Map<String, dynamic> data)
       : imageBase64 = data['imageBase64'] ?? '',
         accountName = data['accountName'] ?? '',

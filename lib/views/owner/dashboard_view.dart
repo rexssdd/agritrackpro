@@ -115,14 +115,20 @@ class _DashboardViewState extends State<DashboardView> {
                       background: const Color(0xFFFFF6E5)),
                   AgriMetricCard(
                       title: 'Month net profit',
-                      value: peso(summary.netProfit),
+                      value: summary.hasCompleteCosts
+                          ? peso(summary.netProfit)
+                          : 'Unavailable',
                       icon: Icons.account_balance_wallet_outlined,
-                      color: summary.netProfit < 0
-                          ? AgriTheme.error
-                          : AgriTheme.darkGreen,
-                      background: summary.netProfit < 0
-                          ? const Color(0xFFFFEEEE)
-                          : AgriTheme.paleGreen),
+                      color: !summary.hasCompleteCosts
+                          ? Colors.blueGrey
+                          : summary.netProfit < 0
+                              ? AgriTheme.error
+                              : AgriTheme.darkGreen,
+                      background: !summary.hasCompleteCosts
+                          ? const Color(0xFFF1F3F5)
+                          : summary.netProfit < 0
+                              ? const Color(0xFFFFEEEE)
+                              : AgriTheme.paleGreen),
                 ]),
                 const AgriSectionTitle('Quick actions'),
                 AgriResponsiveGrid(

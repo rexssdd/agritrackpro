@@ -35,6 +35,7 @@ void main() {
     now = DateTime.utc(2026, 12, 11, 9);
     await tester.pump(const Duration(seconds: 30));
     expect(find.text('Closed now'), findsOneWidget);
+    expect(find.text(StoreHours.closedOrderMessage), findsOneWidget);
     expect(find.textContaining('Reopens Sun, Dec 13'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
